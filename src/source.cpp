@@ -325,6 +325,8 @@ IndependentSource::IndependentSource(pugi::xml_node node) : Source(node)
         particle_ == ParticleType::electron() ||
         particle_ == ParticleType::positron()) {
       settings::photon_transport = true;
+    } else if (particle_.is_heavy_charged()) {
+      settings::csda_transport = true;
     }
   }
   validate_particle_type(particle_, "IndependentSource");
@@ -540,6 +542,8 @@ void FileSource::load_sites_from_file(const std::string& path)
         site.particle == ParticleType::electron() ||
         site.particle == ParticleType::positron()) {
       settings::photon_transport = true;
+    } else if (site.particle.is_heavy_charged()) {
+      settings::csda_transport = true;
     }
   }
 }

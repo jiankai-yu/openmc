@@ -71,6 +71,11 @@ public:
   // Coarse-grained particle events
   void event_calculate_xs();
   void event_advance();
+
+  //! Advance a heavy charged particle to the next boundary in a series of
+  //! continuous slowing down substeps, or until it stops
+  void event_advance_csda();
+
   void event_cross_surface();
   void event_collide();
   void event_revive_from_secondary(const SourceSite& site);

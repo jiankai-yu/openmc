@@ -282,6 +282,13 @@ enum class ElectronTreatment {
   TTB  // Thick Target Bremsstrahlung
 };
 
+// Number of transportable particle types (n, photon, e-, e+, p, d, t, He3,
+// alpha). See ParticleType::transport_index().
+constexpr int N_TRANSPORT_TYPES {9};
+
+// Default fraction of energy retained over a CSDA substep (MCNP6 EFAC)
+constexpr double CSDA_DEFAULT_ENERGY_FRACTION {0.917};
+
 // ============================================================================
 // MULTIGROUP RELATED
 

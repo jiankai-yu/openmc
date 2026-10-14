@@ -207,6 +207,12 @@ time.
 
     *Default*: 0.0
 
+  :energy_proton, energy_deuteron, energy_triton, energy_helion, energy_alpha:
+    The energy under which heavy charged particles stop. A stopped particle
+    deposits its remaining kinetic energy at the point where it stops.
+
+    *Default*: 1000.0
+
   :time_neutron
     The time above which neutrons will be killed.
 
@@ -226,6 +232,46 @@ time.
     The time above which positorns will be killed.
 
     *Default*: Infinity
+
+  :time_proton, time_deuteron, time_triton, time_helion, time_alpha:
+    The time above which heavy charged particles will be killed.
+
+    *Default*: Infinity
+
+------------------
+``<csda>`` Element
+------------------
+
+The ``<csda>`` element controls the continuous slowing down approximation used
+to transport heavy charged particles (protons, deuterons, tritons, helions, and
+alpha particles). CSDA transport is enabled automatically when a source emits
+heavy charged particles; the presence of this element also enables it. This
+element has the following attributes/sub-elements:
+
+  :energy_fraction:
+    The minimum fraction of its kinetic energy that a particle keeps over an
+    energy step. This is the EFAC parameter of MCNP6.
+
+    *Default*: 0.917
+
+  :substeps:
+    The number of substeps into which each energy step is divided. The energy
+    lost over a substep is deposited uniformly along it, so this sets the
+    spatial resolution of the energy deposition.
+
+    *Default*: 10
+
+  :energy_bounds:
+    Lower and upper kinetic energy per atomic mass unit in [eV/u] of the
+    tabulated stopping powers and ranges.
+
+    *Default*: 1.0e3 1.0e9
+
+  :points_per_decade:
+    Number of energy points per decade in the tabulated stopping powers and
+    ranges.
+
+    *Default*: 200
 
 ----------------------------
 ``<delayed_photon_scaling>``

@@ -169,8 +169,8 @@ namespace data {
 
 // Minimum/maximum transport energy for each particle type. Order corresponds to
 // transport_index() for supported transport particles.
-extern array<double, 4> energy_min;
-extern array<double, 4> energy_max;
+extern array<double, N_TRANSPORT_TYPES> energy_min;
+extern array<double, N_TRANSPORT_TYPES> energy_max;
 
 //! Minimum temperature in [K] that nuclide data is available at
 extern double temperature_min;

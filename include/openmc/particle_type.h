@@ -26,6 +26,7 @@ inline constexpr int32_t PDG_POSITRON = -11;
 inline constexpr int32_t PDG_PROTON = 2212;
 inline constexpr int32_t PDG_DEUTERON = 1000010020;
 inline constexpr int32_t PDG_TRITON = 1000010030;
+inline constexpr int32_t PDG_HELION = 1000020030;
 inline constexpr int32_t PDG_ALPHA = 1000020040;
 
 //------------------------------------------------------------------------------
@@ -76,8 +77,22 @@ public:
     return pdg_number_ >= 1000000000 || pdg_number_ == PDG_PROTON;
   }
 
-  // Get transport index (0-3 for transportable particles, C_NONE otherwise)
+  // Get transport index (0 to N_TRANSPORT_TYPES-1 for transportable particles,
+  // C_NONE otherwise)
   constexpr int transport_index() const;
+
+  // Check if this is a heavy charged particle (p, d, t, He3, alpha) that is
+  // transported with the continuous slowing down approximation
+  constexpr bool is_heavy_charged() const
+  {
+    return this->transport_index() >= 4;
+  }
+
+  // Charge number of a heavy charged particle (1 or 2)
+  constexpr int charge_number() const
+  {
+    return (pdg_number_ == PDG_HELION || pdg_number_ == PDG_ALPHA) ? 2 : 1;
+  }
 
   // Check if this is a neutron
   constexpr bool is_neutron() const { return pdg_number_ == PDG_NEUTRON; }
@@ -109,6 +124,7 @@ public:
     return ParticleType {PDG_DEUTERON};
   }
   static constexpr ParticleType triton() { return ParticleType {PDG_TRITON}; }
+  static constexpr ParticleType helion() { return ParticleType {PDG_HELION}; }
   static constexpr ParticleType alpha() { return ParticleType {PDG_ALPHA}; }
 
 private:
@@ -160,6 +176,16 @@ constexpr int ParticleType::transport_index() const
     return 2;
   case PDG_POSITRON:
     return 3;
+  case PDG_PROTON:
+    return 4;
+  case PDG_DEUTERON:
+    return 5;
+  case PDG_TRITON:
+    return 6;
+  case PDG_HELION:
+    return 7;
+  case PDG_ALPHA:
+    return 8;
   default:
     return C_NONE;
   }

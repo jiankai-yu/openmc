@@ -193,6 +193,19 @@ class Material(IDManagerMixin):
         NCrystal configuration string
 
         .. versionadded:: 0.13.3
+    mean_excitation_energy : float or None
+        Mean excitation energy of the material in [eV] used for the stopping
+        power of heavy charged particles. If not specified, it is obtained
+        from elemental values with Bragg's additivity rule.
+
+        .. versionadded:: 0.16.0
+    gas : bool or None
+        Whether the material is treated as a gas when computing the density
+        effect correction to the stopping power of heavy charged particles. If
+        not specified, materials with a density below 0.01 g/cm³ are treated as
+        gases.
+
+        .. versionadded:: 0.16.0
 
     """
 
@@ -224,6 +237,8 @@ class Material(IDManagerMixin):
         self._atoms = {}
         self._isotropic = []
         self._ncrystal_cfg = None
+        self._mean_excitation_energy = None
+        self._gas = None
 
         # A list of tuples (nuclide, percent, percent type)
         self._nuclides = []
@@ -378,6 +393,27 @@ class Material(IDManagerMixin):
     @property
     def ncrystal_cfg(self) -> str | None:
         return self._ncrystal_cfg
+
+    @property
+    def mean_excitation_energy(self) -> float | None:
+        return self._mean_excitation_energy
+
+    @mean_excitation_energy.setter
+    def mean_excitation_energy(self, energy: Real | None):
+        if energy is not None:
+            cv.check_type('mean excitation energy', energy, Real)
+            cv.check_greater_than('mean excitation energy', energy, 0.0)
+        self._mean_excitation_energy = energy
+
+    @property
+    def gas(self) -> bool | None:
+        return self._gas
+
+    @gas.setter
+    def gas(self, gas: bool | None):
+        if gas is not None:
+            cv.check_type('gas', gas, bool)
+        self._gas = gas
 
     @property
     def fissionable_mass(self) -> float:
@@ -2036,6 +2072,13 @@ class Material(IDManagerMixin):
         if self.temperature is not None:
             element.set("temperature", str(self.temperature))
 
+        # Heavy charged particle stopping properties
+        if self._mean_excitation_energy is not None:
+            element.set("mean_excitation_energy",
+                        str(self._mean_excitation_energy))
+        if self._gas is not None:
+            element.set("gas", str(self._gas).lower())
+
         # Create density XML subelement
         if self._density is not None or self._density_units == 'sum':
             subelement = ET.SubElement(element, "density")
@@ -2199,6 +2242,14 @@ class Material(IDManagerMixin):
         volume = get_text(elem, "volume")
         if volume is not None:
             mat.volume = float(volume)
+
+        mean_excitation_energy = get_text(elem, "mean_excitation_energy")
+        if mean_excitation_energy is not None:
+            mat.mean_excitation_energy = float(mean_excitation_energy)
+
+        gas = get_text(elem, "gas")
+        if gas is not None:
+            mat.gas = gas in ('true', '1')
 
         # Get each nuclide
         for nuclide in elem.findall('nuclide'):

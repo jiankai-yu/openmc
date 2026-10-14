@@ -194,6 +194,10 @@ ParticleType::ParticleType(std::string_view str)
     pdg_number_ = PDG_TRITON;
     return;
   }
+  if (lower == "helion" || lower == "he3") {
+    pdg_number_ = PDG_HELION;
+    return;
+  }
   if (lower == "alpha" || lower == "he4") {
     pdg_number_ = PDG_ALPHA;
     return;

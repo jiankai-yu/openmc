@@ -60,6 +60,7 @@ vector<int> active_analog_tallies;
 vector<int> active_tracklength_tallies;
 vector<int> active_timed_tracklength_tallies;
 vector<int> active_collision_tallies;
+vector<int> active_csda_tallies;
 vector<int> active_meshsurf_tallies;
 vector<int> active_surface_tallies;
 vector<int> active_pulse_height_tallies;
@@ -1170,6 +1171,7 @@ void setup_active_tallies()
   model::active_tracklength_tallies.clear();
   model::active_timed_tracklength_tallies.clear();
   model::active_collision_tallies.clear();
+  model::active_csda_tallies.clear();
   model::active_meshsurf_tallies.clear();
   model::active_surface_tallies.clear();
   model::active_pulse_height_tallies.clear();
@@ -1200,6 +1202,14 @@ void setup_active_tallies()
           break;
         case TallyEstimator::COLLISION:
           model::active_collision_tallies.push_back(i);
+        }
+
+        // Heavy charged particles never collide, so collision and analog
+        // tallies receive their energy deposition along each substep
+        if (settings::csda_transport &&
+            tally.estimator_ != TallyEstimator::TRACKLENGTH &&
+            contains(tally.scores_, HEATING)) {
+          model::active_csda_tallies.push_back(i);
         }
         break;
 
@@ -1234,6 +1244,7 @@ void free_memory_tally()
   model::active_tracklength_tallies.clear();
   model::active_timed_tracklength_tallies.clear();
   model::active_collision_tallies.clear();
+  model::active_csda_tallies.clear();
   model::active_meshsurf_tallies.clear();
   model::active_surface_tallies.clear();
   model::active_pulse_height_tallies.clear();

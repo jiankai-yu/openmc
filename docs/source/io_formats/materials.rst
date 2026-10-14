@@ -48,6 +48,18 @@ Each ``material`` element can have the following attributes or sub-elements:
     temperature is not specified, the :ref:`global default temperature
     <temperature_default>` is used.
 
+  :mean_excitation_energy:
+    Mean excitation energy of the material in eV, used in the stopping power of
+    heavy charged particles.
+
+    *Default*: Obtained from elemental values with Bragg's additivity rule
+
+  :gas:
+    Boolean value indicating whether the material is treated as a gas in the
+    density effect correction to the stopping power of heavy charged particles.
+
+    *Default*: true if the density is below 0.01 g/cm^3, otherwise false
+
   :density:
     An element with attributes/sub-elements called ``value`` and ``units``. The
     ``value`` attribute is the numeric value of the density while the ``units``

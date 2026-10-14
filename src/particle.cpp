@@ -279,6 +279,12 @@ void Particle::event_advance()
   // Find the distance to the nearest boundary
   boundary() = distance_to_boundary(*this);
 
+  // Heavy charged particles slow down continuously instead of colliding
+  if (type().is_heavy_charged()) {
+    this->event_advance_csda();
+    return;
+  }
+
   // Sample a distance to collision
   if (type() == ParticleType::electron() ||
       type() == ParticleType::positron()) {
@@ -331,6 +337,129 @@ void Particle::event_advance()
 
   // Clear surface component if distance is long enough
   if (distance > TINY_BIT)
+    surface() = SURFACE_NONE;
+}
+
+void Particle::event_advance_csda()
+{
+  // Heavy charged particles never collide; the particle either reaches the
+  // boundary, stops, or hits the time cutoff
+  collision_distance() = INFINITY;
+
+  int idx = type().transport_index();
+  double time_cutoff = settings::time_cutoff[idx];
+  double E_cut = settings::energy_cutoff[idx];
+  double distance_left = boundary().distance();
+  double distance_total = 0.0;
+
+  const CsdaTable* table = nullptr;
+  double density = 0.0;
+  if (material() != MATERIAL_VOID) {
+    const auto& mat = *model::materials[material()];
+    table = &mat.csda_table(type());
+    density = mat.density_gpcc() * density_mult();
+  }
+
+  while (true) {
+    double E0 = E();
+    double speed0 = this->speed();
+
+    // Determine substep length and energy at the end of the substep. In a
+    // void (or a material with zero density), the particle streams to the
+    // boundary without losing energy.
+    double s = distance_left;
+    double E1 = E0;
+    bool stopped = false;
+    if (table && density > 0.0) {
+      // Each energy step, over which the particle keeps a fraction of its
+      // energy, is divided into a number of substeps
+      double R0 = table->range(E0);
+      double t_efac = (R0 - table->range(settings::csda_energy_fraction * E0)) /
+                      settings::csda_substeps;
+      double t_stop = std::max(R0 - table->range(E_cut), 0.0);
+      if (t_stop <= t_efac && t_stop <= distance_left * density) {
+        s = t_stop / density;
+        stopped = true;
+      } else {
+        s = std::min(distance_left, t_efac / density);
+      }
+      E1 = stopped ? 0.0 : table->energy_after(E0, s * density);
+    }
+
+    // Truncate the substep at the time cutoff, approximating the speed by
+    // its value at the start of the substep
+    bool time_limited = false;
+    if (time_cutoff < INFTY) {
+      double distance_cutoff = (time_cutoff - time()) * speed0;
+      if (distance_cutoff < s) {
+        s = std::max(distance_cutoff, 0.0);
+        stopped = false;
+        time_limited = true;
+        if (table && density > 0.0)
+          E1 = table->energy_after(E0, s * density);
+      }
+    }
+
+    // Save the state at the start of the substep for tallies
+    r_last() = r();
+    u_last() = u();
+    E_last() = E0;
+    time_last() = time();
+    wgt_last() = wgt();
+
+    // Advance particle in space and time, using the mean of the speeds at the
+    // start and end of the substep
+    this->move_distance(s);
+    double speed1 = this->speed(E1);
+    double dt = (s > 0.0) ? 2.0 * s / (speed0 + speed1) : 0.0;
+    if (time_limited)
+      dt = s / speed0;
+    this->time() += dt;
+    this->lifetime() += dt;
+
+    // Energy deposited along the substep. A particle that stops deposits its
+    // remaining energy.
+    csda_deposit() = E0 - E1;
+
+    // Score track-length tallies (including CSDA energy deposition for
+    // heating scores) and energy deposition in non-track-length tallies
+    if (!model::active_timed_tracklength_tallies.empty()) {
+      score_timed_tracklength_tally(*this, s);
+    }
+    if (!model::active_tracklength_tallies.empty()) {
+      score_tracklength_tally(*this, s);
+    }
+    if (!model::active_csda_tallies.empty() && csda_deposit() > 0.0) {
+      score_csda_deposition(*this);
+    }
+    csda_deposit() = 0.0;
+
+    E() = E1;
+    distance_total += s;
+    distance_left -= s;
+
+    if (stopped) {
+      E() = 0.0;
+      wgt() = 0.0;
+      event() = TallyEvent::ABSORB;
+      break;
+    }
+    if (time_limited) {
+      wgt() = 0.0;
+      break;
+    }
+    if (distance_left <= 0.0 || s == 0.0) {
+      // Reached the boundary
+      break;
+    }
+  }
+
+  // Leave pre-event energy consistent with the current state for subsequent
+  // surface tallies
+  E_last() = E();
+
+  // Clear surface component if distance is long enough
+  if (distance_total > TINY_BIT)
     surface() = SURFACE_NONE;
 }
 

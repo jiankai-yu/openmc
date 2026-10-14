@@ -11,6 +11,7 @@
 
 #include "openmc/bremsstrahlung.h"
 #include "openmc/constants.h"
+#include "openmc/csda.h"
 #include "openmc/memory.h" // for unique_ptr
 #include "openmc/ncrystal_interface.h"
 #include "openmc/particle.h"
@@ -182,6 +183,14 @@ public:
   //! \return Pointer to NCrystal material object
   const NCrystalMat& ncrystal_mat() const { return ncrystal_mat_; };
 
+  //! Get stopping power and range table for a heavy charged particle
+  //! \param[in] type Heavy charged particle type
+  //! \return CSDA table
+  const CsdaTable& csda_table(ParticleType type) const
+  {
+    return csda_[csda_index(type)];
+  }
+
   //----------------------------------------------------------------------------
   // Data
   int32_t id_ {C_NONE};                 //!< Unique ID
@@ -208,6 +217,11 @@ public:
 
   unique_ptr<Bremsstrahlung> ttb_;
 
+  // Heavy charged particle stopping data
+  double mean_excitation_energy_ {-1.0}; //!< User-specified I in [eV]
+  int gas_ {-1}; //!< Gas (1), condensed (0), or determined from density (-1)
+  vector<CsdaTable> csda_; //!< Tables indexed by csda_index()
+
 private:
   //----------------------------------------------------------------------------
   // Private methods
@@ -217,6 +231,9 @@ private:
 
   //! Initialize bremsstrahlung data
   void init_bremsstrahlung();
+
+  //! Initialize stopping power and range tables for heavy charged particles
+  void init_csda();
 
   //! Normalize density
   void normalize_density();

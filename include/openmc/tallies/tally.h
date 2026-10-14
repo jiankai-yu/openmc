@@ -209,6 +209,9 @@ extern vector<int> active_analog_tallies;
 extern vector<int> active_tracklength_tallies;
 extern vector<int> active_timed_tracklength_tallies;
 extern vector<int> active_collision_tallies;
+//! Collision and analog tallies with a heating score, which receive the
+//! continuous energy deposition of heavy charged particles
+extern vector<int> active_csda_tallies;
 extern vector<int> active_meshsurf_tallies;
 extern vector<int> active_surface_tallies;
 extern vector<int> active_pulse_height_tallies;

@@ -101,6 +101,15 @@ void score_tracklength_tally(Particle& p, double distance);
 //! \param total_distance The distance in [cm] traveled by the particle
 void score_timed_tracklength_tally(Particle& p, double total_distance);
 
+//! Score the energy deposited by a heavy charged particle over a CSDA substep
+//! to collision and analog tallies with a heating score.
+//
+//! Filters are matched using track-length semantics so that, for example, the
+//! deposition is apportioned among mesh bins traversed during the substep.
+//
+//! \param p The particle being tracked
+void score_csda_deposition(Particle& p);
+
 //! Score mesh-surface tallies for particle currents.
 //
 //! \param p The particle being tracked

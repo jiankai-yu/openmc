@@ -125,10 +125,17 @@ extern int64_t
 extern int max_particle_events; //!< Maximum number of particle events
 extern ElectronTreatment
   electron_treatment; //!< how to treat secondary electrons
-extern array<double, 4>
+extern array<double, N_TRANSPORT_TYPES>
   energy_cutoff; //!< Energy cutoff in [eV] for each particle type
-extern array<double, 4>
-  time_cutoff; //!< Time cutoff in [s] for each particle type
+extern array<double, N_TRANSPORT_TYPES>
+  time_cutoff;              //!< Time cutoff in [s] for each particle type
+extern bool csda_transport; //!< CSDA transport of heavy charged particles?
+extern double
+  csda_energy_fraction; //!< Minimum fraction of energy kept over a substep
+extern array<double, 2>
+  csda_energy_bounds;              //!< CSDA table energy bounds in [eV/u]
+extern int csda_points_per_decade; //!< CSDA table points per energy decade
+extern int csda_substeps;          //!< Number of CSDA substeps per energy step
 extern int
   ifp_n_generation; //!< Number of generation for Iterated Fission Probability
 extern int

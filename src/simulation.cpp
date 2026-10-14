@@ -836,8 +836,20 @@ void calculate_work(int64_t n_particles)
 void initialize_data()
 {
   // Determine minimum/maximum energy for incident neutron/photon data
-  data::energy_max = {INFTY, INFTY, INFTY, INFTY};
-  data::energy_min = {0.0, 0.0, 0.0, 0.0};
+  data::energy_max.fill(INFTY);
+  data::energy_min.fill(0.0);
+
+  // Energy limits for heavy charged particles come from the CSDA tables
+  if (settings::csda_transport) {
+    for (auto type :
+      {ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),
+        ParticleType::helion(), ParticleType::alpha()}) {
+      int t = type.transport_index();
+      double mass_u = type.mass();
+      data::energy_min[t] = settings::csda_energy_bounds[0] * mass_u;
+      data::energy_max[t] = settings::csda_energy_bounds[1] * mass_u;
+    }
+  }
 
   for (const auto& nuc : data::nuclides) {
     if (nuc->grid_.size() >= 1) {

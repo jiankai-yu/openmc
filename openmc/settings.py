@@ -30,6 +30,11 @@ class RunMode(Enum):
 
 _RES_SCAT_METHODS = {'dbrc', 'rvs'}
 
+_CUTOFF_PARTICLES = ('neutron', 'photon', 'electron', 'positron', 'proton',
+                     'deuteron', 'triton', 'helion', 'alpha')
+_ENERGY_CUTOFF_KEYS = tuple(f'energy_{p}' for p in _CUTOFF_PARTICLES)
+_TIME_CUTOFF_KEYS = tuple(f'time_{p}' for p in _CUTOFF_PARTICLES)
+
 
 class Settings:
     """Settings used for an OpenMC simulation.
@@ -73,12 +78,37 @@ class Settings:
         .. versionadded:: 0.13.3
     create_fission_neutrons : bool
         Indicate whether fission neutrons should be created or not.
+    csda : dict
+        Options for the continuous slowing down approximation (CSDA) used to
+        transport heavy charged particles (protons, deuterons, tritons,
+        helions, and alpha particles). CSDA transport is enabled automatically
+        when a source emits heavy charged particles, and setting this
+        attribute also enables it. Acceptable keys are:
+
+        :energy_fraction:
+            Minimum fraction of its energy that a particle retains over an
+            energy step (float between 0 and 1, default 0.917)
+        :substeps:
+            Number of substeps into which each energy step is divided (int,
+            default 10)
+        :energy_bounds:
+            Lower and upper kinetic energy per atomic mass unit in [eV/u] of
+            the stopping power and range tables (tuple of two floats, default
+            (1.0e3, 1.0e9))
+        :points_per_decade:
+            Number of energy points per decade in the stopping power and range
+            tables (int, default 200)
+
+        .. versionadded:: 0.16.0
     cutoff : dict
         Dictionary defining weight cutoff, energy cutoff and time cutoff. The
         dictionary may have the following keys, 'weight', 'weight_avg',
         'survival_normalization', 'energy_neutron', 'energy_photon',
-        'energy_electron', 'energy_positron', 'time_neutron', 'time_photon',
-        'time_electron', and 'time_positron'. Value for 'weight' should be a
+        'energy_electron', 'energy_positron', 'energy_proton',
+        'energy_deuteron', 'energy_triton', 'energy_helion', 'energy_alpha',
+        'time_neutron', 'time_photon', 'time_electron', 'time_positron',
+        'time_proton', 'time_deuteron', 'time_triton', 'time_helion', and
+        'time_alpha'. Value for 'weight' should be a
         float indicating weight cutoff below which particle undergo Russian
         roulette. Value for 'weight_avg' should be a float indicating weight
         assigned to particles that are not killed after Russian roulette. Value
@@ -431,6 +461,7 @@ class Settings:
         self._source_rejection_fraction = None
 
         self._confidence_intervals = None
+        self._csda = None
         self._electron_treatment = None
         self._photon_transport = None
         self._atomic_relaxation = None
@@ -686,6 +717,36 @@ class Settings:
     def confidence_intervals(self, confidence_intervals: bool):
         cv.check_type('confidence interval', confidence_intervals, bool)
         self._confidence_intervals = confidence_intervals
+
+    @property
+    def csda(self) -> dict:
+        return self._csda
+
+    @csda.setter
+    def csda(self, csda: dict):
+        cv.check_type('CSDA options', csda, Mapping)
+        for key, value in csda.items():
+            if key == 'energy_fraction':
+                cv.check_type('CSDA energy fraction', value, Real)
+                cv.check_greater_than('CSDA energy fraction', value, 0.0)
+                cv.check_less_than('CSDA energy fraction', value, 1.0)
+            elif key == 'energy_bounds':
+                cv.check_type('CSDA energy bounds', value, Iterable, Real)
+                cv.check_length('CSDA energy bounds', value, 2)
+                cv.check_greater_than('CSDA lower energy bound', value[0], 0.0)
+                cv.check_greater_than('CSDA upper energy bound', value[1],
+                                      value[0])
+            elif key == 'points_per_decade':
+                cv.check_type('CSDA points per decade', value, Integral)
+                cv.check_greater_than('CSDA points per decade', value, 10,
+                                      equality=True)
+            elif key == 'substeps':
+                cv.check_type('CSDA substeps', value, Integral)
+                cv.check_greater_than('CSDA substeps', value, 1,
+                                      equality=True)
+            else:
+                raise ValueError(f'Unrecognized CSDA option "{key}".')
+        self._csda = dict(csda)
 
     @property
     def electron_treatment(self) -> str:
@@ -1167,10 +1228,12 @@ class Settings:
                                       cutoff[key], 0.0)
             elif key == 'survival_normalization':
                 cv.check_type('survival normalization', cutoff[key], bool)
-            elif key in ['energy_neutron', 'energy_photon', 'energy_electron',
-                         'energy_positron']:
+            elif key in _ENERGY_CUTOFF_KEYS:
                 cv.check_type('energy cutoff', cutoff[key], Real)
                 cv.check_greater_than('energy cutoff', cutoff[key], 0.0)
+            elif key in _TIME_CUTOFF_KEYS:
+                cv.check_type('time cutoff', cutoff[key], Real)
+                cv.check_greater_than('time cutoff', cutoff[key], 0.0)
             else:
                 msg = f'Unable to set cutoff to "{key}" which is unsupported ' \
                     'by OpenMC'
@@ -1708,6 +1771,16 @@ class Settings:
             element = ET.SubElement(root, "confidence_intervals")
             element.text = str(self._confidence_intervals).lower()
 
+    def _create_csda_subelement(self, root):
+        if self._csda is not None:
+            element = ET.SubElement(root, "csda")
+            for key, value in self._csda.items():
+                subelement = ET.SubElement(element, key)
+                if key == 'energy_bounds':
+                    subelement.text = ' '.join(str(x) for x in value)
+                else:
+                    subelement.text = str(value)
+
     def _create_electron_treatment_subelement(self, root):
         if self._electron_treatment is not None:
             element = ET.SubElement(root, "electron_treatment")
@@ -2235,6 +2308,24 @@ class Settings:
         if text is not None:
             self.confidence_intervals = text in ('true', '1')
 
+    def _csda_from_xml_element(self, root):
+        elem = root.find('csda')
+        if elem is not None:
+            csda = {}
+            text = get_text(elem, 'energy_fraction')
+            if text is not None:
+                csda['energy_fraction'] = float(text)
+            text = get_text(elem, 'energy_bounds')
+            if text is not None:
+                csda['energy_bounds'] = tuple(float(x) for x in text.split())
+            text = get_text(elem, 'points_per_decade')
+            if text is not None:
+                csda['points_per_decade'] = int(text)
+            text = get_text(elem, 'substeps')
+            if text is not None:
+                csda['substeps'] = int(text)
+            self.csda = csda
+
     def _electron_treatment_from_xml_element(self, root):
         text = get_text(root, 'electron_treatment')
         if text is not None:
@@ -2304,10 +2395,8 @@ class Settings:
         elem = root.find('cutoff')
         if elem is not None:
             self.cutoff = {}
-            for key in ('energy_neutron', 'energy_photon', 'energy_electron',
-                        'energy_positron', 'weight', 'weight_avg', 'time_neutron',
-                        'time_photon', 'time_electron', 'time_positron',
-                        'survival_normalization'):
+            for key in (_ENERGY_CUTOFF_KEYS + ('weight', 'weight_avg') +
+                        _TIME_CUTOFF_KEYS + ('survival_normalization',)):
                 value = get_text(elem, key)
                 if value is not None:
                     if key == 'survival_normalization':
@@ -2614,6 +2703,7 @@ class Settings:
         self._create_surf_source_write_subelement(element)
         self._create_collision_track_subelement(element)
         self._create_confidence_intervals(element)
+        self._create_csda_subelement(element)
         self._create_electron_treatment_subelement(element)
         self._create_atomic_relaxation_subelement(element)
         self._create_energy_mode_subelement(element)
@@ -2733,6 +2823,7 @@ class Settings:
         settings._surf_source_write_from_xml_element(elem)
         settings._collision_track_from_xml_element(elem)
         settings._confidence_intervals_from_xml_element(elem)
+        settings._csda_from_xml_element(elem)
         settings._electron_treatment_from_xml_element(elem)
         settings._atomic_relaxation_from_xml_element(elem)
         settings._energy_mode_from_xml_element(elem)

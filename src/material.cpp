@@ -305,6 +305,19 @@ Material::Material(pugi::xml_node node)
     volume_ = std::stod(get_node_value(node, "volume"));
   }
 
+  if (check_for_node(node, "mean_excitation_energy")) {
+    mean_excitation_energy_ =
+      std::stod(get_node_value(node, "mean_excitation_energy"));
+    if (mean_excitation_energy_ <= 0.0) {
+      fatal_error("Mean excitation energy of material " + std::to_string(id_) +
+                  " must be positive.");
+    }
+  }
+
+  if (check_for_node(node, "gas")) {
+    gas_ = get_node_value_bool(node, "gas") ? 1 : 0;
+  }
+
   // =======================================================================
   // READ AND PARSE <sab> TAG FOR THERMAL SCATTERING DATA
   if (settings::run_CE) {
@@ -377,6 +390,9 @@ Material& Material::clone()
   mat->mat_nuclide_index_ = mat_nuclide_index_;
   mat->thermal_tables_ = thermal_tables_;
   mat->temperature_ = temperature_;
+  mat->mean_excitation_energy_ = mean_excitation_energy_;
+  mat->gas_ = gas_;
+  mat->csda_ = csda_;
 
   if (ttb_)
     mat->ttb_ = std::make_unique<Bremsstrahlung>(*ttb_);
@@ -410,6 +426,15 @@ void Material::finalize()
 
   // Normalize density
   this->normalize_density();
+
+  // Generate stopping power and range tables for heavy charged particles
+  if (settings::csda_transport) {
+    if (!settings::run_CE) {
+      fatal_error("Transport of heavy charged particles is not supported in "
+                  "multigroup mode.");
+    }
+    this->init_csda();
+  }
 }
 
 void Material::normalize_density()
@@ -617,6 +642,45 @@ void Material::collision_stopping_power(double* s_col, bool positron)
     s_col[i] =
       c / beta_sq *
       (2.0 * (std::log(E) - log_I) + std::log(1.0 + tau / 2.0) + F - delta);
+  }
+}
+
+void Material::init_csda()
+{
+  // Gather the number of atoms per gram of each element in the material
+  StoppingMedium medium;
+  medium.density = density_gpcc_;
+  for (int i = 0; i < nuclide_.size(); ++i) {
+    int Z = data::nuclides[nuclide_[i]]->Z_;
+    if (Z <= 0)
+      continue;
+    double atoms_per_g = atom_density_(i) * 1.0e24 / density_gpcc_;
+    auto it = std::find(medium.Z.begin(), medium.Z.end(), Z);
+    if (it == medium.Z.end()) {
+      medium.Z.push_back(Z);
+      medium.atoms_per_g.push_back(atoms_per_g);
+    } else {
+      medium.atoms_per_g[it - medium.Z.begin()] += atoms_per_g;
+    }
+  }
+  if (medium.Z.empty()) {
+    fatal_error("Material " + std::to_string(id_) +
+                " has no electrons to slow down heavy charged particles.");
+  }
+
+  // Treat the material as a gas for the density effect if requested, or if it
+  // is below 0.01 g/cm^3
+  medium.gas = (gas_ >= 0) ? (gas_ == 1) : (density_gpcc_ < 0.01);
+  medium.finalize(mean_excitation_energy_);
+
+  csda_.clear();
+  for (auto type :
+    {ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),
+      ParticleType::helion(), ParticleType::alpha()}) {
+    double mass_u = type.mass();
+    csda_.emplace_back(type, medium, settings::csda_energy_bounds[0] * mass_u,
+      settings::csda_energy_bounds[1] * mass_u,
+      settings::csda_points_per_decade);
   }
 }
 
@@ -1051,6 +1115,11 @@ void Material::set_densities(
   if (settings::photon_transport &&
       settings::electron_treatment == ElectronTreatment::TTB) {
     this->init_bremsstrahlung();
+  }
+
+  // Regenerate heavy charged particle stopping tables for the new composition
+  if (settings::csda_transport) {
+    this->init_csda();
   }
 
   // Assign S(a,b) tables

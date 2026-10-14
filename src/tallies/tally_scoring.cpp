@@ -341,6 +341,24 @@ double get_reaction_q_value(const Particle& p)
   }
 }
 
+//! Helper function to obtain the energy [eV] deposited by a heavy charged
+//! particle over the current CSDA substep, apportioned to a nuclide by its
+//! fraction of the electron density if requested
+
+double score_csda_heating(const Particle& p, int i_nuclide)
+{
+  double score = p.csda_deposit() * p.wgt();
+  if (score == 0.0 || i_nuclide == -1)
+    return score;
+
+  const auto& mat {model::materials[p.material()]};
+  auto i = mat->mat_nuclide_index_[i_nuclide];
+  if (i == C_NONE)
+    return 0.0;
+  int z = data::nuclides[i_nuclide]->Z_;
+  return score * z * mat->atom_density_[i] / mat->charge_density();
+}
+
 //! Helper function to obtain particle heating [eV]
 
 double score_particle_heating(const Particle& p, const Tally& tally,
@@ -349,6 +367,8 @@ double score_particle_heating(const Particle& p, const Tally& tally,
   if (p.type().is_neutron())
     return score_neutron_heating(
       p, tally, flux, rxn_bin, i_nuclide, atom_density);
+  if (p.type().is_heavy_charged())
+    return score_csda_heating(p, i_nuclide);
   if (i_nuclide == -1 || i_nuclide == p.event_nuclide() ||
       p.event_nuclide() == -1) {
     // For pair production and positron annihilation, we need to account for the
@@ -2519,6 +2539,58 @@ void score_timed_tracklength_tally(Particle& p, double total_distance)
 
   p.time_last() = time_last;
   p.r_last() = r_last;
+}
+
+void score_csda_deposition(Particle& p)
+{
+  for (auto i_tally : model::active_csda_tallies) {
+    const Tally& tally {*model::tallies[i_tally]};
+
+    // Match filter bins as a track-length estimator would, since the energy
+    // is deposited along the substep rather than at a point
+    for (auto i_filt : tally.filters()) {
+      auto& match {p.filter_matches()[i_filt]};
+      if (!match.bins_present_) {
+        match.bins_.clear();
+        match.weights_.clear();
+        model::tally_filters[i_filt]->get_all_bins(
+          p, TallyEstimator::TRACKLENGTH, match);
+        match.bins_present_ = true;
+      }
+    }
+
+    auto filter_iter = FilterBinIter(tally, p);
+    auto end = FilterBinIter(tally, true, &p.filter_matches());
+    if (filter_iter == end)
+      continue;
+
+    for (; filter_iter != end; ++filter_iter) {
+      auto filter_index = filter_iter.index_;
+      auto filter_weight = filter_iter.weight_;
+
+      for (auto i = 0; i < tally.nuclides_.size(); ++i) {
+        double score = score_csda_heating(p, tally.nuclides_[i]);
+        if (score == 0.0)
+          continue;
+
+        for (auto j = 0; j < tally.scores_.size(); ++j) {
+          if (tally.scores_[j] != HEATING)
+            continue;
+          auto score_index = i * tally.scores_.size() + j;
+#pragma omp atomic
+          model::tallies[i_tally]->results_(filter_index, score_index,
+            TallyResult::VALUE) += score * filter_weight;
+        }
+      }
+    }
+
+    if (settings::assume_separate)
+      break;
+  }
+
+  // Reset all the filter matches for the next tally event.
+  for (auto& match : p.filter_matches())
+    match.bins_present_ = false;
 }
 
 void score_tracklength_tally(Particle& p, double distance)

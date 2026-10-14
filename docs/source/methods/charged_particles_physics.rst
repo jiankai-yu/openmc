@@ -4,9 +4,11 @@
 Charged Particle Physics
 ========================
 
-OpenMC neglects the spatial transport of charged particles (electrons and
-positrons), assuming they deposit all their energy locally and produce
-bremsstrahlung photons at their birth location. This approximation, called
+OpenMC neglects the spatial transport of electrons and positrons, assuming they
+deposit all their energy locally and produce bremsstrahlung photons at their
+birth location. Heavy charged particles are transported with the continuous
+slowing down approximation as described in
+:ref:`methods_heavy_charged_particles`. This approximation, called
 thick-target bremsstrahlung (TTB) approximation is justified by the fact that
 charged particles have much shorter stopping ranges compared to neutrons and
 photons, especially in high-density materials.
@@ -354,9 +356,94 @@ an electron which is free and at rest. Two photons with energy equal to the
 electron rest mass energy :math:`m_e c^2 = 0.511` MeV are emitted isotropically
 in opposite directions.
 
+.. _methods_heavy_charged_particles:
+
+-------------------------------------
+Heavy Charged Particle Transport
+-------------------------------------
+
+Protons, deuterons, tritons, helions (:sup:`3`\ He nuclei), and alpha particles
+are transported with the continuous slowing down approximation (CSDA),
+following the condensed-history scheme of MCNP6 described by `Zieb et al.`_ A
+heavy charged particle moves along a straight line and loses energy
+continuously through collisions with atomic electrons. Energy straggling,
+multiple Coulomb scattering, delta-ray production, and nuclear interactions are
+not modeled.
+
+Electronic Stopping Power
+-------------------------
+
+Above 2 MeV per atomic mass unit, the mass electronic stopping power is given by
+the Bethe formula,
+
+.. math::
+    :label: bethe
+
+    \frac{S}{\rho} = K z^2 \frac{Z}{A} \frac{1}{\beta^2} \left [ \frac{1}{2} \ln
+    \frac{2 m_e c^2 \beta^2 \gamma^2 T_{max}}{I^2} - \beta^2 - \frac{\delta}{2}
+    - \frac{C}{Z} + L_{Bloch} \right ],
+
+where :math:`K = 4 \pi N_A r_e^2 m_e c^2 = 0.307075` MeV cm\ :sup:`2`/mol,
+:math:`z` is the charge number of the particle, :math:`Z/A` is the ratio of
+electrons to the mass of the material in mol/g, and
+
+.. math::
+
+    T_{max} = \frac{2 m_e c^2 \beta^2 \gamma^2}{1 + 2 \gamma m_e/M + (m_e/M)^2}
+
+is the maximum energy transferred to a free electron by a particle of mass
+:math:`M`. The mean excitation energy :math:`I` of a compound is obtained from
+the elemental values of ICRU Report 37 with Bragg's additivity rule unless
+specified by the user. The density effect correction :math:`\delta` follows the
+general parametrization of `Sternheimer and Peierls`_, the shell correction
+:math:`C` the empirical formula of Barkas and Berger, and the Bloch correction is
+
+.. math::
+
+    L_{Bloch} = -y^2 \sum_{n=1}^\infty \frac{1}{n (n^2 + y^2)}, \quad y = \frac{z
+    \alpha}{\beta}.
+
+Below 2 MeV per atomic mass unit, the elemental electronic stopping cross
+sections of ICRU Report 49 are combined with Bragg's additivity rule. Protons,
+deuterons, and tritons use the proton parametrization, and helions and alpha
+particles use the alpha parametrization, evaluated at the same velocity. Above
+:math:`E_2`, the energy corresponding to 2 MeV per atomic mass unit, the Bethe
+stopping power is scaled by :math:`1 + (S_{low}/S_{Bethe} - 1) E_2/E`, where
+the ratio is evaluated at :math:`E_2`, so that the stopping power is
+continuous.
+
+The mass stopping power and the CSDA range, Eq. :eq:`csda-range`, are tabulated
+for each material on a logarithmic energy grid. Below the lowest energy of the
+grid, the stopping power is assumed to be proportional to the velocity.
+
+Continuous Slowing Down
+-----------------------
+
+A heavy charged particle is advanced through a material in a sequence of
+substeps. As in MCNP6, an energy step over which the particle keeps a fraction
+:math:`f` of its energy (the ``energy_fraction`` setting, by default 0.917) is
+divided into :math:`m` substeps (the ``substeps`` setting, by default 10), so
+the length of a substep is limited to :math:`[R(E) - R(fE)]/(m \rho)`. It is
+also limited by the distance to the next boundary and the distance to the
+energy cutoff. The
+energy after a substep of length :math:`s` is obtained exactly within the CSDA
+by inverting the range table,
+
+.. math::
+
+    E' = R^{-1} \left ( R(E) - \rho s \right ).
+
+The energy lost over each substep is deposited along the substep and is scored
+to ``heating`` tallies. When the particle reaches the energy cutoff, its
+remaining energy is deposited at the point where it stops.
+
 
 .. _Kaltiaisenaho: https://aaltodoc.aalto.fi/bitstream/handle/123456789/21004/master_Kaltiaisenaho_Toni_2016.pdf
 
 .. _Salvat: https://doi.org/10.1787/32da5043-en
 
 .. _Sternheimer: https://doi.org/10.1103/PhysRevB.26.6067
+
+.. _Sternheimer and Peierls: https://doi.org/10.1103/PhysRevB.3.3681
+
+.. _Zieb et al.: https://doi.org/10.1016/j.nima.2018.01.002

@@ -15,6 +15,7 @@
 #include "openmc/collision_track.h"
 #include "openmc/constants.h"
 #include "openmc/container_util.h"
+#include "openmc/csda.h"
 #include "openmc/distribution.h"
 #include "openmc/distribution_multi.h"
 #include "openmc/distribution_spatial.h"
@@ -111,8 +112,15 @@ int64_t max_particles_in_flight {100000};
 int max_particle_events {1000000};
 
 ElectronTreatment electron_treatment {ElectronTreatment::TTB};
-array<double, 4> energy_cutoff {0.0, 1000.0, 0.0, 0.0};
-array<double, 4> time_cutoff {INFTY, INFTY, INFTY, INFTY};
+array<double, N_TRANSPORT_TYPES> energy_cutoff {
+  0.0, 1000.0, 0.0, 0.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0};
+array<double, N_TRANSPORT_TYPES> time_cutoff {
+  INFTY, INFTY, INFTY, INFTY, INFTY, INFTY, INFTY, INFTY, INFTY};
+bool csda_transport {false};
+double csda_energy_fraction {CSDA_DEFAULT_ENERGY_FRACTION};
+array<double, 2> csda_energy_bounds {1.0e3, 1.0e9};
+int csda_points_per_decade {200};
+int csda_substeps {10};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -628,6 +636,42 @@ void read_settings_xml(pugi::xml_node root)
     }
   }
 
+  // Check for CSDA transport of heavy charged particles. The presence of the
+  // <csda> element turns it on; it is also turned on automatically by a source
+  // of heavy charged particles.
+  if (check_for_node(root, "csda")) {
+    csda_transport = true;
+    xml_node node_csda = root.child("csda");
+    if (check_for_node(node_csda, "energy_fraction")) {
+      csda_energy_fraction =
+        std::stod(get_node_value(node_csda, "energy_fraction"));
+      if (csda_energy_fraction <= 0.0 || csda_energy_fraction >= 1.0) {
+        fatal_error("CSDA energy fraction must be between 0 and 1.");
+      }
+    }
+    if (check_for_node(node_csda, "energy_bounds")) {
+      auto bounds = get_node_array<double>(node_csda, "energy_bounds");
+      if (bounds.size() != 2 || bounds[0] <= 0.0 || bounds[1] <= bounds[0]) {
+        fatal_error("CSDA energy bounds must be two increasing positive "
+                    "values in [eV/u].");
+      }
+      csda_energy_bounds = {bounds[0], bounds[1]};
+    }
+    if (check_for_node(node_csda, "points_per_decade")) {
+      csda_points_per_decade =
+        std::stoi(get_node_value(node_csda, "points_per_decade"));
+      if (csda_points_per_decade < 10) {
+        fatal_error("CSDA points per decade must be at least 10.");
+      }
+    }
+    if (check_for_node(node_csda, "substeps")) {
+      csda_substeps = std::stoi(get_node_value(node_csda, "substeps"));
+      if (csda_substeps < 1) {
+        fatal_error("Number of CSDA substeps must be at least 1.");
+      }
+    }
+  }
+
   // Check for photon transport
   if (check_for_node(root, "photon_transport")) {
     photon_transport = get_node_value_bool(root, "photon_transport");
@@ -783,6 +827,22 @@ void read_settings_xml(pugi::xml_node root)
     }
     if (check_for_node(node_cutoff, "time_positron")) {
       time_cutoff[3] = std::stod(get_node_value(node_cutoff, "time_positron"));
+    }
+
+    // Cutoffs for heavy charged particles
+    for (auto type :
+      {ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),
+        ParticleType::helion(), ParticleType::alpha()}) {
+      int idx = type.transport_index();
+      std::string name = csda_particle_name(type);
+      if (check_for_node(node_cutoff, ("energy_" + name).c_str())) {
+        energy_cutoff[idx] =
+          std::stod(get_node_value(node_cutoff, ("energy_" + name).c_str()));
+      }
+      if (check_for_node(node_cutoff, ("time_" + name).c_str())) {
+        time_cutoff[idx] =
+          std::stod(get_node_value(node_cutoff, ("time_" + name).c_str()));
+      }
     }
   }
 

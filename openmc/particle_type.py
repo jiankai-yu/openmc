@@ -27,6 +27,7 @@ _ALIAS_PDG = {
     'triton': 1000010030,
     't': 1000010030,
     'h3': 1000010030,
+    'helion': 1000020030,
     'alpha': 1000020040,
     'he4': 1000020040,
 }
@@ -229,4 +230,5 @@ ParticleType.POSITRON = ParticleType(-11)
 ParticleType.PROTON = ParticleType(2212)
 ParticleType.DEUTERON = ParticleType(1000010020)
 ParticleType.TRITON = ParticleType(1000010030)
+ParticleType.HELION = ParticleType(1000020030)
 ParticleType.ALPHA = ParticleType(1000020040)

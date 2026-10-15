@@ -2466,8 +2466,10 @@ void score_tracklength_tally_general(
             // Determine log union grid index
             if (i_log_union == C_NONE) {
               int neutron = ParticleType::neutron().transport_index();
-              i_log_union = std::log(p.E() / data::energy_min[neutron]) /
-                            simulation::log_spacing;
+              i_log_union = std::min(
+                static_cast<int>(std::log(p.E() / data::energy_min[neutron]) /
+                                 simulation::log_spacing),
+                settings::n_log_bins - 1);
             }
             // Update micro xs cache
             p.update_neutron_xs(i_nuclide, i_log_union);
@@ -2648,8 +2650,10 @@ void score_collision_tally(Particle& p)
             // Determine log union grid index
             if (i_log_union == C_NONE) {
               int neutron = ParticleType::neutron().transport_index();
-              i_log_union = std::log(p.E() / data::energy_min[neutron]) /
-                            simulation::log_spacing;
+              i_log_union = std::min(
+                static_cast<int>(std::log(p.E() / data::energy_min[neutron]) /
+                                 simulation::log_spacing),
+                settings::n_log_bins - 1);
             }
             // Update micro xs cache
             p.update_neutron_xs(i_nuclide, i_log_union);

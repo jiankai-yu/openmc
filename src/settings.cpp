@@ -122,6 +122,8 @@ array<double, 2> csda_energy_bounds {1.0e3, 1.0e9};
 int csda_points_per_decade {200};
 int csda_substeps {10};
 bool csda_scattering {false};
+bool csda_nuclear {false};
+double csda_nuclear_bias {1.0};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -673,6 +675,15 @@ void read_settings_xml(pugi::xml_node root)
     }
     if (check_for_node(node_csda, "scattering")) {
       csda_scattering = get_node_value_bool(node_csda, "scattering");
+    }
+    if (check_for_node(node_csda, "nuclear_reactions")) {
+      csda_nuclear = get_node_value_bool(node_csda, "nuclear_reactions");
+    }
+    if (check_for_node(node_csda, "nuclear_bias")) {
+      csda_nuclear_bias = std::stod(get_node_value(node_csda, "nuclear_bias"));
+      if (csda_nuclear_bias < 1.0) {
+        fatal_error("CSDA nuclear reaction bias factor must be at least 1.");
+      }
     }
   }
 

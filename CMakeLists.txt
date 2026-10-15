@@ -336,6 +336,7 @@ list(APPEND libopenmc_SOURCES
   src/cmfd_solver.cpp
   src/collision_track.cpp
   src/cross_sections.cpp
+  src/charged_reactions.cpp
   src/csda.cpp
   src/dagmc.cpp
   src/distribution.cpp
@@ -394,6 +395,7 @@ list(APPEND libopenmc_SOURCES
   src/scattdata.cpp
   src/secondary_correlated.cpp
   src/secondary_kalbach.cpp
+  src/secondary_laboratory.cpp
   src/secondary_nbody.cpp
   src/secondary_thermal.cpp
   src/secondary_uncorrelated.cpp

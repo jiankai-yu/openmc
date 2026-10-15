@@ -3,6 +3,7 @@
 #include "openmc/bank.h"
 #include "openmc/capi.h"
 #include "openmc/chain.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/cmfd_solver.h"
 #include "openmc/collision_track.h"
 #include "openmc/constants.h"
@@ -50,6 +51,7 @@ void free_memory()
   free_memory_settings();
   free_memory_thermal();
   free_memory_chain();
+  free_memory_charged_reactions();
   library_clear();
   nuclides_clear();
   free_memory_source();
@@ -101,6 +103,8 @@ int openmc_finalize()
   settings::csda_points_per_decade = 200;
   settings::csda_substeps = 10;
   settings::csda_scattering = false;
+  settings::csda_nuclear = false;
+  settings::csda_nuclear_bias = 1.0;
   settings::entropy_on = false;
   settings::event_based = false;
   settings::free_gas_threshold = 400.0;

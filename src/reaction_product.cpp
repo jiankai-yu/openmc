@@ -13,6 +13,7 @@
 #include "openmc/random_lcg.h"
 #include "openmc/secondary_correlated.h"
 #include "openmc/secondary_kalbach.h"
+#include "openmc/secondary_laboratory.h"
 #include "openmc/secondary_nbody.h"
 #include "openmc/secondary_uncorrelated.h"
 
@@ -78,6 +79,8 @@ ReactionProduct::ReactionProduct(hid_t group)
       distribution_.push_back(make_unique<NBodyPhaseSpace>(dgroup));
     } else if (temp == "kalbach-mann") {
       distribution_.push_back(make_unique<KalbachMann>(dgroup));
+    } else if (temp == "laboratory") {
+      distribution_.push_back(make_unique<LaboratoryAngleEnergy>(dgroup));
     }
 
     close_group(dgroup);

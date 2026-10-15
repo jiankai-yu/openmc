@@ -268,6 +268,23 @@ element has the following attributes/sub-elements:
 
     *Default*: false
 
+  :nuclear_reactions:
+    Whether to sample nonelastic nuclear reactions of the particles and
+    transport their products. Reaction data are read from libraries of type
+    ``proton``, ``deuteron``, ``triton``, ``helion``, or ``alpha`` in the
+    cross_sections.xml file; nuclides without such data have no reactions.
+
+    *Default*: false
+
+  :nuclear_bias:
+    Factor (at least 1) by which the nonelastic cross section is multiplied
+    when sampling the distance to a reaction. Each reaction then carries
+    1/``nuclear_bias`` of the particle weight and the particle continues with
+    the remaining weight, so that more reaction products are sampled per
+    source particle without biasing the results.
+
+    *Default*: 1
+
   :energy_bounds:
     Lower and upper kinetic energy per atomic mass unit in [eV/u] of the
     tabulated stopping powers and ranges.

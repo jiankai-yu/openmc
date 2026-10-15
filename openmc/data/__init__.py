@@ -34,6 +34,7 @@ from .multipole import *
 from .grid import *
 from .function import *
 from .vectfit import *
+from .charged_particle import IncidentChargedParticle, TabulatedLabAngleEnergy
 
 from .dose.dose import dose_coefficients
 from .dose.mass_attenuation import \

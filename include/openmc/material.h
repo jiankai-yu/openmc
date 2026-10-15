@@ -10,6 +10,7 @@
 #include <hdf5.h>
 
 #include "openmc/bremsstrahlung.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/constants.h"
 #include "openmc/csda.h"
 #include "openmc/memory.h" // for unique_ptr
@@ -222,6 +223,8 @@ public:
   int gas_ {-1}; //!< Gas (1), condensed (0), or determined from density (-1)
   vector<CsdaTable> csda_;           //!< Tables indexed by csda_index()
   ScatteringMedium csda_scattering_; //!< Composition for multiple scattering
+  vector<ChargedMaterialData>
+    csda_nuclear_; //!< Nuclear reaction data indexed by csda_index()
 
 private:
   //----------------------------------------------------------------------------

@@ -95,6 +95,16 @@ class Settings:
             Whether to change the direction of the particle after each
             substep by multiple Coulomb scattering, sampled from a Gaussian
             with the Lynch-Dahl width (bool, default False)
+        :nuclear_reactions:
+            Whether to sample nonelastic nuclear reactions of the particles
+            and transport their products (bool, default False). Reaction data
+            are read from libraries of type 'proton', 'deuteron', 'triton',
+            'helion', or 'alpha' in the cross_sections.xml file.
+        :nuclear_bias:
+            Factor by which the nuclear reaction cross section is increased
+            to sample more reactions (float >= 1, default 1). Each reaction
+            carries 1/nuclear_bias of the particle weight and the particle
+            continues with the remaining weight.
         :energy_bounds:
             Lower and upper kinetic energy per atomic mass unit in [eV/u] of
             the stopping power and range tables (tuple of two floats, default
@@ -750,6 +760,12 @@ class Settings:
                                       equality=True)
             elif key == 'scattering':
                 cv.check_type('CSDA multiple scattering', value, bool)
+            elif key == 'nuclear_reactions':
+                cv.check_type('CSDA nuclear reactions', value, bool)
+            elif key == 'nuclear_bias':
+                cv.check_type('CSDA nuclear bias', value, Real)
+                cv.check_greater_than('CSDA nuclear bias', value, 1.0,
+                                      equality=True)
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
@@ -2335,6 +2351,12 @@ class Settings:
             text = get_text(elem, 'scattering')
             if text is not None:
                 csda['scattering'] = text.strip().lower() in ('true', '1')
+            text = get_text(elem, 'nuclear_reactions')
+            if text is not None:
+                csda['nuclear_reactions'] = text.strip().lower() in ('true', '1')
+            text = get_text(elem, 'nuclear_bias')
+            if text is not None:
+                csda['nuclear_bias'] = float(text)
             self.csda = csda
 
     def _electron_treatment_from_xml_element(self, root):

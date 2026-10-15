@@ -137,6 +137,8 @@ extern array<double, 2>
 extern int csda_points_per_decade; //!< CSDA table points per energy decade
 extern int csda_substeps;          //!< Number of CSDA substeps per energy step
 extern bool csda_scattering; //!< Multiple Coulomb scattering after substeps?
+extern bool csda_nuclear;          //!< Nuclear reactions of CSDA particles?
+extern double csda_nuclear_bias;   //!< Reaction cross section multiplier
 extern int
   ifp_n_generation; //!< Number of generation for Iterated Fission Probability
 extern int

@@ -1,0 +1,290 @@
+#include "openmc/charged_reactions.h"
+
+#include <array>
+#include <set>
+#include <unordered_map>
+
+#include <fmt/core.h>
+
+#include "openmc/cross_sections.h"
+#include "openmc/csda.h"
+#include "openmc/error.h"
+#include "openmc/hdf5_interface.h"
+#include "openmc/material.h"
+#include "openmc/math_functions.h"
+#include "openmc/nuclide.h"
+#include "openmc/particle.h"
+#include "openmc/random_lcg.h"
+#include "openmc/search.h"
+#include "openmc/settings.h"
+
+namespace openmc {
+
+//==============================================================================
+// Global variables
+//==============================================================================
+
+namespace data {
+vector<unique_ptr<ChargedNuclide>> charged_nuclides;
+std::unordered_map<std::string, int> charged_nuclide_map;
+} // namespace data
+
+namespace {
+
+// Type of the data library holding reactions of an incident particle
+Library::Type library_type(ParticleType type)
+{
+  if (type == ParticleType::proton())
+    return Library::Type::proton;
+  if (type == ParticleType::deuteron())
+    return Library::Type::deuteron;
+  if (type == ParticleType::triton())
+    return Library::Type::triton;
+  if (type == ParticleType::helion())
+    return Library::Type::helion;
+  return Library::Type::alpha;
+}
+
+constexpr std::array<ParticleType, N_CSDA_TYPES> CSDA_TYPES {
+  ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),
+  ParticleType::helion(), ParticleType::alpha()};
+
+} // namespace
+
+//==============================================================================
+// ChargedReaction implementation
+//==============================================================================
+
+double ChargedReaction::evaluate(int i, double f) const
+{
+  int j = i - threshold;
+  if (j < 0)
+    return 0.0;
+  if (j + 1 >= xs.size())
+    return xs.back();
+  return (1.0 - f) * xs[j] + f * xs[j + 1];
+}
+
+//==============================================================================
+// ChargedNuclide implementation
+//==============================================================================
+
+ChargedNuclide::ChargedNuclide(hid_t group, ParticleType incident)
+  : incident_ {incident}
+{
+  read_attribute(group, "atomic_weight_ratio", awr_);
+  read_dataset(group, "energy", energy_);
+  total_.assign(energy_.size(), 0.0);
+
+  hid_t rxs_group = open_group(group, "reactions");
+  for (const auto& name : group_names(rxs_group)) {
+    hid_t rx_group = open_group(rxs_group, name.c_str());
+    ChargedReaction rx;
+    read_attribute(rx_group, "mt", rx.mt);
+    read_attribute(rx_group, "Q_value", rx.q_value);
+
+    // Elastic scattering is not treated as a nuclear reaction
+    if (rx.mt == 2) {
+      close_group(rx_group);
+      continue;
+    }
+
+    hid_t dset = open_dataset(rx_group, "xs");
+    read_attribute(dset, "threshold_idx", rx.threshold);
+    read_dataset(dset, rx.xs);
+    close_dataset(dset);
+
+    int n_product;
+    read_attribute(rx_group, "n_product", n_product);
+    for (int j = 0; j < n_product; ++j) {
+      hid_t pgroup = open_group(rx_group, fmt::format("product_{}", j));
+      rx.products.emplace_back(pgroup);
+      close_group(pgroup);
+    }
+    close_group(rx_group);
+
+    for (int k = 0; k < rx.xs.size(); ++k)
+      total_[rx.threshold + k] += rx.xs[k];
+    reactions_.push_back(std::move(rx));
+  }
+  close_group(rxs_group);
+}
+
+void ChargedNuclide::energy_index(double E, int& i, double& f) const
+{
+  int n = energy_.size();
+  if (E <= energy_.front()) {
+    i = 0;
+    f = 0.0;
+  } else if (E >= energy_.back()) {
+    i = n - 2;
+    f = 1.0;
+  } else {
+    i = lower_bound_index(energy_.begin(), energy_.end(), E);
+    f = (E - energy_[i]) / (energy_[i + 1] - energy_[i]);
+  }
+}
+
+double ChargedNuclide::total(double E) const
+{
+  int i;
+  double f;
+  energy_index(E, i, f);
+  return (1.0 - f) * total_[i] + f * total_[i + 1];
+}
+
+//==============================================================================
+// ChargedMaterialData implementation
+//==============================================================================
+
+double ChargedMaterialData::macro_xs(double E, double density_mult) const
+{
+  double xs = 0.0;
+  for (int j = 0; j < nuclide.size(); ++j) {
+    xs += density[j] * data::charged_nuclides[nuclide[j]]->total(E);
+  }
+  return xs * density_mult;
+}
+
+//==============================================================================
+// Non-member functions
+//==============================================================================
+
+bool init_charged_material(Material& mat, std::set<std::string>* missing)
+{
+  // Particle types for which any library is present
+  std::set<Library::Type> available;
+  for (const auto& lib : data::libraries) {
+    available.insert(lib.type_);
+  }
+
+  bool any = false;
+  mat.csda_nuclear_.assign(N_CSDA_TYPES, ChargedMaterialData {});
+  for (auto type : CSDA_TYPES) {
+    Library::Type lib_type = library_type(type);
+    if (available.count(lib_type) == 0)
+      continue;
+
+    auto& d = mat.csda_nuclear_[csda_index(type)];
+    std::string particle = csda_particle_name(type);
+    for (int i = 0; i < mat.nuclide_.size(); ++i) {
+      const std::string& name = data::nuclides[mat.nuclide_[i]]->name_;
+      std::string key = particle + ":" + name;
+
+      auto it = data::charged_nuclide_map.find(key);
+      if (it == data::charged_nuclide_map.end()) {
+        auto lib = data::library_map.find({lib_type, name});
+        if (lib == data::library_map.end()) {
+          if (missing)
+            missing->insert(fmt::format("{} + {}", particle, name));
+          continue;
+        }
+        const auto& filename = data::libraries[lib->second].path_;
+        write_message(
+          6, "Reading {} {} data from {}", name, particle, filename);
+        hid_t file_id = file_open(filename, 'r');
+        check_data_version(file_id);
+        hid_t group = open_group(file_id, name.c_str());
+        data::charged_nuclides.push_back(
+          make_unique<ChargedNuclide>(group, type));
+        data::charged_nuclides.back()->name_ = name;
+        close_group(group);
+        file_close(file_id);
+        it = data::charged_nuclide_map
+               .emplace(key, data::charged_nuclides.size() - 1)
+               .first;
+      }
+      d.nuclide.push_back(it->second);
+      d.density.push_back(mat.atom_density_(i));
+      any = true;
+    }
+  }
+  return any;
+}
+
+void read_charged_nuclear_data()
+{
+  std::set<std::string> missing;
+  bool any = false;
+  for (auto& mat : model::materials) {
+    any |= init_charged_material(*mat, &missing);
+  }
+
+  if (!any) {
+    warning("Nuclear reactions of heavy charged particles are turned on, but "
+            "no charged-particle reaction data were found in "
+            "cross_sections.xml.");
+  }
+  for (const auto& m : missing) {
+    warning(fmt::format(
+      "No nuclear reaction data for {}; no reactions will be sampled.", m));
+  }
+}
+
+void sample_charged_reaction(
+  Particle& p, const ChargedMaterialData& d, double wgt)
+{
+  double E = p.E();
+  uint64_t* seed = p.current_seed();
+
+  // Select the target nuclide
+  double total = 0.0;
+  for (int j = 0; j < d.nuclide.size(); ++j) {
+    total += d.density[j] * data::charged_nuclides[d.nuclide[j]]->total(E);
+  }
+  if (total <= 0.0)
+    return;
+  double cutoff = prn(seed) * total;
+  int j = 0;
+  double prob = 0.0;
+  for (; j < d.nuclide.size() - 1; ++j) {
+    prob += d.density[j] * data::charged_nuclides[d.nuclide[j]]->total(E);
+    if (cutoff < prob)
+      break;
+  }
+  const auto& nuc = *data::charged_nuclides[d.nuclide[j]];
+
+  // Select the reaction
+  int i;
+  double f;
+  nuc.energy_index(E, i, f);
+  double xs_total = (1.0 - f) * nuc.total_[i] + f * nuc.total_[i + 1];
+  if (xs_total <= 0.0)
+    return;
+  cutoff = prn(seed) * xs_total;
+  prob = 0.0;
+  const ChargedReaction* rx = &nuc.reactions_.back();
+  for (const auto& r : nuc.reactions_) {
+    prob += r.evaluate(i, f);
+    if (cutoff < prob) {
+      rx = &r;
+      break;
+    }
+  }
+
+  // Bank the reaction products. The angles of the products are given in the
+  // laboratory frame with respect to the direction of the incident particle.
+  for (const auto& product : rx->products) {
+    if (product.particle_.is_photon() && !settings::photon_transport)
+      continue;
+    double y = (*product.yield_)(E);
+    int n = static_cast<int>(y + prn(seed));
+    for (int k = 0; k < n; ++k) {
+      double E_out;
+      double mu;
+      product.sample(E, E_out, mu, seed);
+      if (!(E_out > 0.0))
+        continue;
+      Direction u = rotate_angle(p.u(), mu, nullptr, seed);
+      p.create_secondary(wgt, u, E_out, product.particle_);
+    }
+  }
+}
+
+void free_memory_charged_reactions()
+{
+  data::charged_nuclides.clear();
+  data::charged_nuclide_map.clear();
+}
+
+} // namespace openmc

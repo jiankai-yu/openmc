@@ -498,3 +498,35 @@ interest.
 .. _Sternheimer and Peierls: https://doi.org/10.1103/PhysRevB.3.3681
 
 .. _Zieb et al.: https://doi.org/10.1016/j.nima.2018.01.002
+
+Nuclear Reactions
+-----------------
+
+When the ``nuclear_reactions`` option is enabled, nonelastic nuclear reactions
+of heavy charged particles are sampled from evaluated data, for example the
+JENDL/DEU-2020 deuteron library distributed in MCNP6 ACE format. The ACE tables
+are converted with :class:`openmc.data.IncidentChargedParticle`; the
+production of each secondary particle (neutrons, photons, and light ions) is
+stored as a yield relative to the nonelastic (MT 5) cross section and an
+angle-energy distribution in the laboratory frame (ACE law 67): for each
+incident energy, the cosine is sampled from a tabulated angular distribution
+and the outgoing energy from distributions tabulated on a grid of cosines,
+with stochastic interpolation between incident energies and between cosines.
+
+Within each CSDA substep the macroscopic nonelastic cross section
+:math:`\Sigma(E_0)` is evaluated at the energy at the start of the substep.
+The distance to a reaction is sampled as :math:`d = -\ln\xi / (B\Sigma)`, where
+:math:`B \ge 1` is the ``nuclear_bias`` factor; if :math:`d` is shorter than
+the substep, the substep ends at the reaction site. There, a target nuclide and
+reaction are selected, and for each product a number of particles is sampled
+from its yield :math:`y(E)` (integer part plus a random rounding). The products
+are banked with weight :math:`w/B` and directions obtained by rotating the
+incident direction by the sampled cosine. With :math:`B = 1` (analog) the
+incident particle is removed; otherwise it continues with weight
+:math:`w(1 - 1/B)`, so that the expected weight removed per unit path length
+remains :math:`w\Sigma`.
+
+Secondary neutrons can exceed the maximum energy of the neutron data (about
+36 MeV for 20 MeV deuterons on lithium). Their cross sections are then
+extrapolated from the last energy interval, so a neutron library extending to
+higher energies, such as FENDL-3.2, should be used.

@@ -16,6 +16,7 @@ and product yields.
     :template: myclass.rst
 
     IncidentNeutron
+    IncidentChargedParticle
     Reaction
     Product
     FissionEnergyRelease
@@ -107,6 +108,7 @@ Angle-Energy Distributions
     UncorrelatedAngleEnergy
     NBodyPhaseSpace
     LaboratoryAngleEnergy
+    TabulatedLabAngleEnergy
     AngleDistribution
     EnergyDistribution
     ArbitraryTabulated

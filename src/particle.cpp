@@ -8,6 +8,7 @@
 #include "openmc/bank.h"
 #include "openmc/capi.h"
 #include "openmc/cell.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/collision_track.h"
 #include "openmc/constants.h"
 #include "openmc/dagmc.h"
@@ -364,12 +365,18 @@ void Particle::event_advance_csda()
   double distance_total = 0.0;
 
   const CsdaTable* table = nullptr;
+  const ChargedMaterialData* nuclear = nullptr;
   const ScatteringMedium* scatter = nullptr;
   double density = 0.0;
   if (material() != MATERIAL_VOID) {
     const auto& mat = *model::materials[material()];
     table = &mat.csda_table(type());
     density = mat.density_gpcc() * density_mult();
+    if (settings::csda_nuclear && !mat.csda_nuclear_.empty()) {
+      const auto& d = mat.csda_nuclear_[csda_index(type())];
+      if (!d.empty())
+        nuclear = &d;
+    }
     if (settings::csda_scattering && !mat.csda_scattering_.empty())
       scatter = &mat.csda_scattering_;
   }
@@ -400,6 +407,24 @@ void Particle::event_advance_csda()
       E1 = stopped ? 0.0 : table->energy_after(E0, s * density);
     }
 
+    // Nuclear reactions: the distance to a reaction is sampled with the
+    // nonelastic cross section at the start of the substep, multiplied by the
+    // bias factor. The substep ends at the reaction site.
+    bool react = false;
+    if (nuclear && s > 0.0) {
+      double xs =
+        nuclear->macro_xs(E0, density_mult()) * settings::csda_nuclear_bias;
+      if (xs > 0.0) {
+        double d = -std::log(prn(current_seed())) / xs;
+        if (d < s) {
+          s = d;
+          stopped = false;
+          react = true;
+          E1 = table->energy_after(E0, s * density);
+        }
+      }
+    }
+
     // Truncate the substep at the time cutoff, approximating the speed by
     // its value at the start of the substep
     bool time_limited = false;
@@ -408,6 +433,7 @@ void Particle::event_advance_csda()
       if (distance_cutoff < s) {
         s = std::max(distance_cutoff, 0.0);
         stopped = false;
+        react = false;
         time_limited = true;
         if (table && density > 0.0)
           E1 = table->energy_after(E0, s * density);
@@ -466,6 +492,20 @@ void Particle::event_advance_csda()
     if (time_limited) {
       wgt() = 0.0;
       break;
+    }
+    if (react) {
+      // Bank the reaction products. With a bias factor B, each reaction
+      // carries 1/B of the weight, and the particle continues with the rest
+      // so that the expected weight removed per unit length is unbiased.
+      if (settings::csda_nuclear_bias == 1.0) {
+        sample_charged_reaction(*this, *nuclear, wgt());
+        wgt() = 0.0;
+        event() = TallyEvent::ABSORB;
+        break;
+      }
+      double w = wgt() / settings::csda_nuclear_bias;
+      sample_charged_reaction(*this, *nuclear, w);
+      wgt() -= w;
     }
 
     // Multiple Coulomb scattering: accumulate the scattering parameters over

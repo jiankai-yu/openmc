@@ -17,7 +17,18 @@ namespace openmc {
 class Library {
 public:
   // Types, enums
-  enum class Type { neutron, photon, thermal, multigroup, wmp };
+  enum class Type {
+    neutron,
+    photon,
+    thermal,
+    multigroup,
+    wmp,
+    proton,
+    deuteron,
+    triton,
+    helion,
+    alpha
+  };
 
   // Constructors
   Library() {};

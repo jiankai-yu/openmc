@@ -1,6 +1,7 @@
 #include "openmc/cross_sections.h"
 
 #include "openmc/capi.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/constants.h"
 #include "openmc/container_util.h"
 #include "openmc/error.h"
@@ -54,6 +55,16 @@ Library::Library(pugi::xml_node node, const std::string& directory)
       type_ = Type::photon;
     } else if (type == "wmp") {
       type_ = Type::wmp;
+    } else if (type == "proton") {
+      type_ = Type::proton;
+    } else if (type == "deuteron") {
+      type_ = Type::deuteron;
+    } else if (type == "triton") {
+      type_ = Type::triton;
+    } else if (type == "helion") {
+      type_ = Type::helion;
+    } else if (type == "alpha") {
+      type_ = Type::alpha;
     } else {
       fatal_error("Unrecognized library type: " + type);
     }
@@ -249,6 +260,11 @@ void read_ce_cross_sections(const vector<vector<double>>& nuc_temps,
     // Finish setting up materials (normalizing densities, etc.)
     mat->finalize();
   } // materials
+
+  // Read nuclear reaction data of heavy charged particles
+  if (settings::csda_transport && settings::csda_nuclear) {
+    read_charged_nuclear_data();
+  }
 
   if (settings::photon_transport &&
       settings::electron_treatment == ElectronTreatment::TTB) {

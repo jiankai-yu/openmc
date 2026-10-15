@@ -393,6 +393,7 @@ Material& Material::clone()
   mat->mean_excitation_energy_ = mean_excitation_energy_;
   mat->gas_ = gas_;
   mat->csda_ = csda_;
+  mat->csda_nuclear_ = csda_nuclear_;
 
   if (ttb_)
     mat->ttb_ = std::make_unique<Bremsstrahlung>(*ttb_);
@@ -906,6 +907,11 @@ void Material::calculate_neutron_xs(Particle& p) const
   int i_grid =
     std::log(p.E() / data::energy_min[neutron]) / simulation::log_spacing;
 
+  // Secondary neutrons from charged-particle reactions may exceed the maximum
+  // energy of the neutron data; their cross sections are extrapolated from
+  // the last grid interval
+  i_grid = std::min(i_grid, settings::n_log_bins - 1);
+
   // Determine if this material has S(a,b) tables
   bool check_sab = (thermal_tables_.size() > 0);
 
@@ -1130,6 +1136,8 @@ void Material::set_densities(
   // Regenerate heavy charged particle stopping tables for the new composition
   if (settings::csda_transport) {
     this->init_csda();
+    if (settings::csda_nuclear)
+      init_charged_material(*this, nullptr);
   }
 
   // Assign S(a,b) tables

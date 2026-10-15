@@ -1,6 +1,9 @@
 #include "openmc/charged_reactions.h"
 
+#include "openmc/constants.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <set>
 #include <unordered_map>
 
@@ -65,6 +68,25 @@ double ChargedReaction::evaluate(int i, double f) const
   return (1.0 - f) * xs[j] + f * xs[j + 1];
 }
 
+void cm_to_lab(double E, double m_projectile, double m_target, double m_product,
+  double& E_out, double& mu)
+{
+  // Energy that a product of the given mass would have if moving with the
+  // velocity of the center of mass
+  double m_sum = m_projectile + m_target;
+  double E_cm = m_projectile * m_product * E / (m_sum * m_sum);
+
+  double E_lab = E_out + E_cm + 2.0 * mu * std::sqrt(E_out * E_cm);
+  if (E_lab > 0.0) {
+    mu = (mu * std::sqrt(E_out) + std::sqrt(E_cm)) / std::sqrt(E_lab);
+    mu = std::clamp(mu, -1.0, 1.0);
+  } else {
+    E_lab = 0.0;
+    mu = 1.0;
+  }
+  E_out = E_lab;
+}
+
 //==============================================================================
 // ChargedNuclide implementation
 //==============================================================================
@@ -99,6 +121,10 @@ ChargedNuclide::ChargedNuclide(hid_t group, ParticleType incident)
     for (int j = 0; j < n_product; ++j) {
       hid_t pgroup = open_group(rx_group, fmt::format("product_{}", j));
       rx.products.emplace_back(pgroup);
+      int cm = 0;
+      if (attribute_exists(pgroup, "center_of_mass"))
+        read_attribute(pgroup, "center_of_mass", cm);
+      rx.center_of_mass.push_back(cm != 0);
       close_group(pgroup);
     }
     close_group(rx_group);
@@ -262,9 +288,13 @@ void sample_charged_reaction(
     }
   }
 
-  // Bank the reaction products. The angles of the products are given in the
-  // laboratory frame with respect to the direction of the incident particle.
-  for (const auto& product : rx->products) {
+  // Bank the reaction products. The angles of the products are given with
+  // respect to the direction of the incident particle, in the laboratory or
+  // the center-of-mass frame.
+  double m_projectile = nuc.incident_.mass();
+  double m_target = nuc.awr_ * MASS_NEUTRON_EV / AMU_EV;
+  for (int j = 0; j < rx->products.size(); ++j) {
+    const auto& product = rx->products[j];
     if (product.particle_.is_photon() && !settings::photon_transport)
       continue;
     double y = (*product.yield_)(E);
@@ -273,6 +303,10 @@ void sample_charged_reaction(
       double E_out;
       double mu;
       product.sample(E, E_out, mu, seed);
+      if (rx->center_of_mass[j] && !product.particle_.is_photon()) {
+        cm_to_lab(
+          E, m_projectile, m_target, product.particle_.mass(), E_out, mu);
+      }
       if (!(E_out > 0.0))
         continue;
       Direction u = rotate_angle(p.u(), mu, nullptr, seed);

@@ -84,3 +84,51 @@ def test_incident_charged_particle_export(lab_dist, tmp_path):
     assert p.particle == 'neutron'
     assert p.yield_(2.0e7) == pytest.approx(1.0)
     assert isinstance(p.distribution[0], openmc.data.TabulatedLabAngleEnergy)
+
+
+def test_default_products_two_body():
+    # d + T -> n + He4: the CM neutron energy is m_B/(m_n + m_B) * (E_cm + Q)
+    from openmc.data.charged_particle import default_products, PARTICLE_MASS
+    q = 17.589e6
+    awr = 2.990
+    products = default_products(50, q, 'deuteron', awr)
+    assert [p.particle for p in products] == ['neutron']
+    level = products[0].distribution[0].energy
+    assert isinstance(level, openmc.data.LevelInelastic)
+    m_d = PARTICLE_MASS['deuteron']
+    m_he4 = m_d + awr - 1.0 - q / 939.56542052e6
+    e = 1.0e6
+    expected = m_he4 / (1.0 + m_he4) * (awr / (m_d + awr) * e + q)
+    assert level.mass_ratio * (e - level.threshold) == pytest.approx(expected)
+    # Energy is near the well-known 14.1 MeV at low deuteron energy
+    assert level.mass_ratio * (0.0 - level.threshold) == pytest.approx(
+        14.05e6, rel=2e-3)
+
+
+def test_default_products_phase_space():
+    # d + He4 -> n + p + He4 breakup with N-body phase space
+    from openmc.data.charged_particle import default_products
+    products = default_products(28, -2.2246e6, 'deuteron', 3.9682)
+    assert [p.particle for p in products] == ['neutron', 'proton']
+    for p in products:
+        dist = p.distribution[0]
+        assert isinstance(dist, openmc.data.NBodyPhaseSpace)
+        assert dist.n_particles == 3
+    # No products for unknown reactions
+    assert default_products(5, 0.0, 'deuteron', 3.9682) == []
+
+
+def test_center_of_mass_attribute(tmp_path):
+    data = openmc.data.IncidentChargedParticle('H3', 'deuteron', 1, 3, 2.990)
+    data.energy = np.array([1.0e5, 1.0e7])
+    data.elastic = np.zeros(2)
+    products = openmc.data.charged_particle.default_products(
+        50, 17.589e6, 'deuteron', 2.990)
+    data.reactions[50] = {'xs': np.array([5.0, 0.1]), 'threshold_idx': 0,
+                          'Q': 17.589e6, 'products': products,
+                          'center_of_mass': [True]}
+    path = tmp_path / 'H3.h5'
+    data.export_to_hdf5(path, 'w')
+    with h5py.File(path, 'r') as f:
+        assert f['H3/reactions/reaction_050/product_0'].attrs[
+            'center_of_mass'] == 1

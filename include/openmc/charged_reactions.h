@@ -30,10 +30,23 @@ struct ChargedReaction {
   int threshold;                    //!< Index of the first point of xs
   vector<double> xs;                //!< Cross section in [b]
   vector<ReactionProduct> products; //!< Reaction products
+  vector<bool> center_of_mass;      //!< Whether product distributions are in CM
 
   //! Cross section at the interpolation point (i, f) of the energy grid
   double evaluate(int i, double f) const;
 };
+
+//! Transform the energy and direction cosine of a reaction product from the
+//! center-of-mass to the laboratory frame (nonrelativistic kinematics)
+//
+//! \param[in] E Kinetic energy of the projectile in the laboratory in [eV]
+//! \param[in] m_projectile Projectile mass
+//! \param[in] m_target Target mass
+//! \param[in] m_product Product mass (same unit as the other masses)
+//! \param[in,out] E_out Product energy in [eV]
+//! \param[in,out] mu Product direction cosine relative to the projectile
+void cm_to_lab(double E, double m_projectile, double m_target, double m_product,
+  double& E_out, double& mu);
 
 //==============================================================================
 //! Nuclear reaction data for a charged particle incident on a nuclide

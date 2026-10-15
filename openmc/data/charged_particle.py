@@ -1,9 +1,14 @@
 """Incident charged-particle (e.g. deuteron) reaction data.
 
 Reads MCNP6-format ACE tables for incident light ions (class letters h, o, r,
-s, a), such as the JENDL/DEU-2020 deuteron tables distributed with PHITS, and
-writes them to HDF5 files usable by OpenMC.
+s, a), such as the JENDL/DEU-2020 deuteron tables distributed with PHITS or
+the CP2020 light-nucleus tables, and writes them to HDF5 files usable by
+OpenMC. Product distributions may be given in the laboratory or the
+center-of-mass frame; the frame of each product is stored in the
+``center_of_mass`` attribute of its group.
 """
+
+from warnings import warn
 
 import h5py
 import numpy as np
@@ -12,8 +17,10 @@ from . import HDF5_VERSION
 from .ace import Table, Library
 from .angle_distribution import AngleDistribution
 from .angle_energy import AngleEnergy
-from .data import ATOMIC_SYMBOL, EV_PER_MEV
+from .data import ATOMIC_SYMBOL, EV_PER_MEV, NEUTRON_MASS, atomic_mass
+from .energy_distribution import LevelInelastic
 from .function import Tabulated1D, Polynomial
+from .nbody import NBodyPhaseSpace
 from .product import Product
 from .uncorrelated import UncorrelatedAngleEnergy
 
@@ -24,6 +31,96 @@ IPT_PARTICLE = {1: 'neutron', 2: 'photon', 9: 'proton', 31: 'deuteron',
 #: Incident particle of an ACE table from its class letter
 CLASS_PARTICLE = {'h': 'proton', 'o': 'deuteron', 'r': 'triton',
                   's': 'helion', 'a': 'alpha'}
+
+_ELECTRON_MASS = 5.48579909065e-4  # [u]
+
+#: Particle masses relative to the neutron mass
+PARTICLE_MASS = {
+    'neutron': 1.0,
+    'photon': 0.0,
+    'proton': (atomic_mass('H1') - _ELECTRON_MASS) / NEUTRON_MASS,
+    'deuteron': (atomic_mass('H2') - _ELECTRON_MASS) / NEUTRON_MASS,
+    'triton': (atomic_mass('H3') - _ELECTRON_MASS) / NEUTRON_MASS,
+    'helion': (atomic_mass('He3') - 2*_ELECTRON_MASS) / NEUTRON_MASS,
+    'alpha': (atomic_mass('He4') - 2*_ELECTRON_MASS) / NEUTRON_MASS,
+}
+
+#: Largest plausible magnitude of a reaction Q value in [eV]. Products of
+#: reactions with larger Q values (data errors) are not read.
+MAX_Q_VALUE = 100.0e6
+
+#: Light particles emitted in reactions of ENDF MT numbers, used to create
+#: products of reactions given without product data
+MT_EMITTED = {
+    4: ('neutron',), 11: ('neutron', 'neutron', 'deuteron'),
+    16: ('neutron', 'neutron'), 17: ('neutron', 'neutron', 'neutron'),
+    22: ('neutron', 'alpha'), 28: ('neutron', 'proton'),
+    32: ('neutron', 'deuteron'), 33: ('neutron', 'triton'),
+    34: ('neutron', 'helion'), 41: ('neutron', 'neutron', 'proton'),
+    44: ('neutron', 'proton', 'proton'), 103: ('proton',),
+    104: ('deuteron',), 105: ('triton',), 106: ('helion',), 107: ('alpha',),
+    111: ('proton', 'proton'), 112: ('proton', 'alpha'),
+    115: ('proton', 'deuteron'), 116: ('proton', 'triton'),
+}
+for _mt in range(50, 92):
+    MT_EMITTED[_mt] = ('neutron',)
+for _first, _p in ((600, 'proton'), (650, 'deuteron'), (700, 'triton'),
+                   (750, 'helion'), (800, 'alpha')):
+    for _mt in range(_first, _first + 50):
+        MT_EMITTED[_mt] = (_p,)
+
+#: Rest energy of the neutron in [eV]
+_NEUTRON_REST_ENERGY = 939.56542052e6
+
+
+def default_products(mt, q_value, particle, awr):
+    """Products of a reaction given without product data.
+
+    Light particles emitted in the reaction (from the definition of the MT
+    number) are produced with isotropic center-of-mass distributions: with
+    two-body kinematics if a single particle is emitted, and with N-body
+    phase space otherwise.
+
+    Parameters
+    ----------
+    mt : int
+        ENDF MT number
+    q_value : float
+        Reaction Q value in [eV]
+    particle : str
+        Incident particle
+    awr : float
+        Target mass relative to the neutron mass
+
+    Returns
+    -------
+    list of openmc.data.Product
+        Products, all with center-of-mass distributions
+
+    """
+    emitted = MT_EMITTED.get(mt)
+    if emitted is None:
+        return []
+    m_a = PARTICLE_MASS[particle]
+    m_total = m_a + awr - q_value / _NEUTRON_REST_ENERGY
+    m_residual = m_total - sum(PARTICLE_MASS[p] for p in emitted)
+    products = []
+    for name in emitted:
+        m_b = PARTICLE_MASS[name]
+        if len(emitted) == 1:
+            # E_b = m_B/(m_b + m_B) * (M/(m_a + M) E + Q) in the CM frame
+            dist = UncorrelatedAngleEnergy()
+            dist.energy = LevelInelastic(
+                -q_value * (m_a + awr) / awr,
+                m_residual * awr / ((m_b + m_residual) * (m_a + awr)))
+        else:
+            dist = NBodyPhaseSpace(m_total / m_b, len(emitted) + 1,
+                                   awr / m_a, q_value)
+        product = Product(name)
+        product.yield_ = Polynomial((1.0,))
+        product.distribution = [dist]
+        products.append(product)
+    return products
 
 
 class TabulatedLabAngleEnergy(AngleEnergy):
@@ -191,8 +288,20 @@ def _angle_table(angle, energy):
     return (interp, mu, pdf / cdf[-1], cdf / cdf[-1])
 
 
-def _read_distribution(ace, ldlw_loc, ldis, i_rx, angle, lab):
-    """Read the energy (and angle) distribution of a product."""
+def _read_distribution(ace, ldlw_loc, ldis, i_rx, angle, lab, masses=None,
+                       q_value=0.0):
+    """Read the energy (and angle) distribution of a product.
+
+    Parameters
+    ----------
+    masses : tuple of float, optional
+        Masses of the projectile, target, and product relative to the neutron
+        mass, used to rewrite N-body phase-space parameters (law 66), whose
+        sampling in OpenMC assumes neutron masses
+    q_value : float
+        Reaction Q value in [eV]
+
+    """
     xss = ace.xss
     loc = int(xss[ldlw_loc + i_rx])
     idx = ldis + loc - 1
@@ -201,12 +310,20 @@ def _read_distribution(ace, ldlw_loc, ldis, i_rx, angle, lab):
         raise NotImplementedError('Multiple distribution laws are not supported')
     if law == 67:
         return TabulatedLabAngleEnergy.from_ace(ace, ldis, idat, angle)
-    dist = AngleEnergy.from_ace(ace, ldis, loc)
+    if law == 66:
+        # E_max = (Ap - m_b)/Ap * (M/(m_a + M) E + Q) for a product of mass m_b
+        # emitted by a projectile of mass m_a on a target of mass M. With
+        # A = M/m_a and Ap/m_b in place of A and Ap, the neutron form of
+        # OpenMC, (Ap - 1)/Ap * (A/(A + 1) E + Q), gives the same result.
+        k = ldis + idat - 1
+        n_particles, total_mass = int(xss[k]), xss[k + 1]
+        m_a, m_t, m_b = masses
+        dist = NBodyPhaseSpace(total_mass / m_b, n_particles, m_t / m_a,
+                               q_value)
+    else:
+        dist = AngleEnergy.from_ace(ace, ldis, loc)
     if isinstance(dist, UncorrelatedAngleEnergy) and angle is not None:
         dist.angle = angle
-    if not lab:
-        raise NotImplementedError('Center-of-mass distributions are not '
-                                  'supported for incident charged particles')
     return dist
 
 
@@ -236,8 +353,9 @@ class IncidentChargedParticle:
         Nuclear elastic cross section in [b]
     reactions : dict
         Mapping of MT number to a dict with keys 'xs' (numpy.ndarray on the
-        energy grid), 'threshold_idx', 'Q' [eV], and 'products' (list of
-        openmc.data.Product)
+        energy grid), 'threshold_idx', 'Q' [eV], 'products' (list of
+        openmc.data.Product), and 'center_of_mass' (list of bool, whether
+        the distribution of each product is given in the center-of-mass frame)
 
     """
 
@@ -278,6 +396,8 @@ class IncidentChargedParticle:
 
         nxs, jxs, xss = ace.nxs, ace.jxs, ace.xss
         nes, ntr, ntrp, ntype = nxs[3], nxs[4], nxs[6], nxs[7]
+        m_a = PARTICLE_MASS[particle]
+        m_t = ace.atomic_weight_ratio
 
         # Energy grid and elastic cross section
         data.energy = xss[jxs[1]:jxs[1] + nes] * EV_PER_MEV
@@ -293,7 +413,8 @@ class IncidentChargedParticle:
             ne = int(xss[jxs[7] + loc])
             xs = np.zeros(nes)
             xs[ie - 1:ie - 1 + ne] = xss[jxs[7] + loc + 1:jxs[7] + loc + 1 + ne]
-            rx = {'xs': xs, 'threshold_idx': ie - 1, 'Q': q, 'products': []}
+            rx = {'xs': xs, 'threshold_idx': ie - 1, 'Q': q, 'products': [],
+                  'center_of_mass': []}
 
             # Outgoing particle of the same type as the incident particle
             if ty != 0:
@@ -305,8 +426,13 @@ class IncidentChargedParticle:
                     product.yield_ = Polynomial((abs(ty),))
                 angle = _read_angle(ace, jxs[8] + i + 1, jxs[9])
                 product.distribution = [_read_distribution(
-                    ace, jxs[10], jxs[11], i, angle, ty > 0)]
+                    ace, jxs[10], jxs[11], i, angle, ty > 0, (m_a, m_t, m_a),
+                    q)]
                 rx['products'].append(product)
+                rx['center_of_mass'].append(ty < 0)
+            if abs(q) > MAX_Q_VALUE:
+                warn(f'{particle} + {name}, MT={mt}: Q value of {q*1e-6:.6g} '
+                     'MeV is not physical; reaction products are not read.')
             data.reactions[mt] = rx
 
         # Secondary particles other than the incident particle and photons
@@ -321,14 +447,23 @@ class IncidentChargedParticle:
                     continue
                 for m in range(ntros[k]):
                     mt = int(xss[mtrh + m])
+                    # Recoils from elastic scattering (MT 2) are not produced
+                    # since nuclear elastic scattering is not sampled
+                    if mt not in data.reactions:
+                        continue
+                    rx = data.reactions[mt]
                     frame = int(xss[tyrh + m])
                     product = Product(name_k)
                     product.yield_ = _read_yield(
-                        ace, sigh + int(xss[lsigh + m]) - 1, data)
+                        ace, sigh + int(xss[lsigh + m]) - 1, data, mt)
                     angle = _read_angle(ace, landh + m, andh)
+                    if abs(rx['Q']) > MAX_Q_VALUE:
+                        continue
                     product.distribution = [_read_distribution(
-                        ace, ldlwh, dlwh, m, angle, frame > 0)]
-                    data.reactions[mt]['products'].append(product)
+                        ace, ldlwh, dlwh, m, angle, frame > 0,
+                        (m_a, m_t, PARTICLE_MASS[name_k]), rx['Q'])]
+                    rx['products'].append(product)
+                    rx['center_of_mass'].append(frame < 0)
 
         # Photon production
         if ntrp > 0 and jxs[12] > 0:
@@ -345,6 +480,21 @@ class IncidentChargedParticle:
                 product.distribution = [_read_distribution(
                     ace, jxs[18], jxs[19], m, angle, True)]
                 data.reactions[mt]['products'].append(product)
+                data.reactions[mt]['center_of_mass'].append(False)
+
+        # Reactions given without data for any emitted particle
+        for mt, rx in data.reactions.items():
+            if abs(rx['Q']) > MAX_Q_VALUE:
+                continue
+            if any(p.particle != 'photon' for p in rx['products']):
+                continue
+            products = default_products(mt, rx['Q'], particle, m_t)
+            if products:
+                warn(f'{particle} + {name}, MT={mt}: no product data; '
+                     'isotropic center-of-mass distributions of '
+                     f'{", ".join(p.particle for p in products)} are used.')
+            rx['products'] += products
+            rx['center_of_mass'] += [True] * len(products)
 
         return data
 
@@ -378,8 +528,12 @@ class IncidentChargedParticle:
                 d = rg.create_dataset('xs', data=rx['xs'][rx['threshold_idx']:])
                 d.attrs['threshold_idx'] = rx['threshold_idx']
                 rg.attrs['n_product'] = len(rx['products'])
+                frames = rx.get('center_of_mass', [])
                 for j, p in enumerate(rx['products']):
-                    p.to_hdf5(rg.create_group(f'product_{j}'))
+                    pg = rg.create_group(f'product_{j}')
+                    p.to_hdf5(pg)
+                    pg.attrs['center_of_mass'] = int(
+                        j < len(frames) and frames[j])
 
 
 def _read_yield(ace, idx, data, mt_parent=None):

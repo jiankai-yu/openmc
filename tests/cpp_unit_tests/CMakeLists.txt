@@ -1,5 +1,6 @@
 set(TEST_NAMES
   test_atomic_mass
+  test_charged_reactions
   test_csda
   test_distribution
   test_file_utils

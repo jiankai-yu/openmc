@@ -526,6 +526,40 @@ incident particle is removed; otherwise it continues with weight
 :math:`w(1 - 1/B)`, so that the expected weight removed per unit path length
 remains :math:`w\Sigma`.
 
+Tables of reactions on light nuclides, such as the CP2020 library of
+proton, deuteron, triton, helion, and alpha reactions with :sup:`1,2,3`\ H,
+:sup:`3,4`\ He, and :sup:`6,7`\ Li, give individual reactions (e.g. MT 50,
+600, 650, 800 for two-body reactions to discrete levels, or MT 28, 111 for
+breakup) with distributions in the center-of-mass frame: level kinematics
+(law 33), tabulated energy and angle (law 4), N-body phase space (law 66), or
+Kalbach-Mann systematics (law 44). The frame of each product is stored with
+its distribution. The product energy :math:`E'` and cosine :math:`\mu'`
+sampled in the center-of-mass frame are transformed to the laboratory with
+non-relativistic kinematics for arbitrary masses: with the energy that a
+product of mass :math:`m_b` moving with the center of mass would have,
+
+.. math::
+
+    E_c = \frac{m_a m_b}{(m_a + M)^2} E,
+
+where :math:`m_a` and :math:`M` are the projectile and target masses and
+:math:`E` the projectile energy,
+
+.. math::
+
+    E_\text{lab} = E' + E_c + 2\mu'\sqrt{E' E_c}, \qquad
+    \mu_\text{lab} = \frac{\mu'\sqrt{E'} + \sqrt{E_c}}{\sqrt{E_\text{lab}}}.
+
+This reduces to the neutron formula for :math:`m_a = m_b = 1`. The N-body
+phase-space parameters, whose sampling assumes neutron masses, are rewritten
+at conversion so that the maximum product energy is
+:math:`(A_p - m_b)/A_p \cdot (M E/(m_a + M) + Q)` for total mass
+:math:`A_p`. Reactions given without product data are assigned products
+from the definition of their MT number: one emitted particle with two-body
+kinematics, or several with N-body phase space, isotropic in the center-of-mass
+frame. Products of reactions with non-physical Q values (:math:`|Q|` above
+100 MeV) are not read.
+
 Secondary neutrons can exceed the maximum energy of the neutron data (about
 36 MeV for 20 MeV deuterons on lithium). Their cross sections are then
 extrapolated from the last energy interval, so a neutron library extending to

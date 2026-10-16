@@ -564,3 +564,21 @@ Secondary neutrons can exceed the maximum energy of the neutron data (about
 36 MeV for 20 MeV deuterons on lithium). Their cross sections are then
 extrapolated from the last energy interval, so a neutron library extending to
 higher energies, such as FENDL-3.2, should be used.
+
+Reaction Rate Tallies
++++++++++++++++++++++
+
+Track-length tallies of an ion (selected with a particle filter) score its
+nuclear reaction rate when the ``nuclear_reactions`` option is enabled. For a
+substep of length :math:`s` and weight :math:`w`, the score is
+:math:`w s \Sigma_x(E_0)`, with the cross section evaluated at the energy
+:math:`E_0` at the start of the substep, which is also used to sample the
+reactions. The ``total`` score gives the total nonelastic rate (the sum of all
+reactions in the data); an integer score gives the reaction with that MT
+number, or, if the data have no such reaction, the sum over its components
+for MT 4 (MT 50-91) and MT 103-107 (MT 600-649, ..., 800-849). With nuclide
+bins, the microscopic cross section of each nuclide is multiplied by its atom
+density. The bias factor does not change the expected rates, since the
+particle weight is reduced by exactly the expected weight removed by
+reactions. Ions have no collisions, so analog and collision estimators score
+nothing for them.

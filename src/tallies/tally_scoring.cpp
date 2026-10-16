@@ -2,6 +2,7 @@
 
 #include "openmc/bank.h"
 #include "openmc/capi.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/constants.h"
 #include "openmc/error.h"
 #include "openmc/ifp.h"
@@ -359,6 +360,21 @@ double score_csda_heating(const Particle& p, int i_nuclide)
   return score * z * mat->atom_density_[i] / mat->charge_density();
 }
 
+//! Helper function to obtain the nuclear reaction rate of a heavy charged
+//! particle over the current CSDA substep: the cross section of reaction MT
+//! (mt = 0: total nonelastic) at the energy E at the start of the substep,
+//! which is also used to sample the reactions, times the track length.
+//! Requires reaction data, i.e. the 'nuclear_reactions' CSDA setting.
+
+double score_charged_reaction(const Particle& p, int i_nuclide,
+  double atom_density, int mt, double E, double flux)
+{
+  if (i_nuclide >= 0) {
+    return charged_micro_xs(p.type(), i_nuclide, mt, E) * atom_density * flux;
+  }
+  return charged_macro_xs(p, mt, E) * flux;
+}
+
 //! Helper function to obtain particle heating [eV]
 
 double score_particle_heating(const Particle& p, const Tally& tally,
@@ -613,7 +629,10 @@ void score_general_ce_nonanalog(Particle& p, int i_tally, int start_index,
       break;
 
     case SCORE_TOTAL:
-      if (i_nuclide >= 0) {
+      if (p.type().is_heavy_charged()) {
+        // Nonelastic nuclear reactions of an ion transported with the CSDA
+        score = score_charged_reaction(p, i_nuclide, atom_density, 0, E, flux);
+      } else if (i_nuclide >= 0) {
         if (p.type().is_neutron()) {
           score = p.neutron_xs(i_nuclide).total * atom_density * flux;
         } else if (p.type().is_photon()) {
@@ -1091,6 +1110,13 @@ void score_general_ce_nonanalog(Particle& p, int i_tally, int start_index,
 
     default:
     default_case:
+
+      // Reaction given by its MT number of an ion transported with the CSDA
+      if (p.type().is_heavy_charged() && score_bin >= 2) {
+        score = score_charged_reaction(
+          p, i_nuclide, atom_density, score_bin, E, flux);
+        break;
+      }
 
       // The default block is really only meant for redundant neutron reactions
       // (e.g. 444, 901)

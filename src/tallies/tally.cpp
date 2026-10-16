@@ -283,6 +283,9 @@ Tally::Tally(pugi::xml_node node)
       const auto& f = model::tally_filters[particle_filter_index].get();
       auto pf = dynamic_cast<ParticleFilter*>(f);
       for (auto p : pf->particles()) {
+        // Ions transported with the CSDA are scored without photon transport
+        if (p.is_heavy_charged() && settings::csda_transport)
+          continue;
         if (!p.is_neutron()) {
           warning(fmt::format(
             "Particle filter other than NEUTRON used with "

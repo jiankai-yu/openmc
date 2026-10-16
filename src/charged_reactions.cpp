@@ -30,6 +30,7 @@ namespace openmc {
 namespace data {
 vector<unique_ptr<ChargedNuclide>> charged_nuclides;
 std::unordered_map<std::string, int> charged_nuclide_map;
+vector<vector<int>> charged_nuclide_index;
 } // namespace data
 
 namespace {
@@ -159,6 +160,41 @@ double ChargedNuclide::total(double E) const
   return (1.0 - f) * total_[i] + f * total_[i + 1];
 }
 
+double ChargedNuclide::reaction_xs(int mt, double E) const
+{
+  int i;
+  double f;
+  energy_index(E, i, f);
+
+  double xs = 0.0;
+  bool found = false;
+  for (const auto& rx : reactions_) {
+    if (rx.mt == mt) {
+      xs += rx.evaluate(i, f);
+      found = true;
+    }
+  }
+  if (found)
+    return xs;
+
+  // Redundant reactions: sum over the levels of the emitted particle
+  int first, last;
+  if (mt == 4) {
+    first = 50;
+    last = 91;
+  } else if (mt >= 103 && mt <= 107) {
+    first = 600 + 50 * (mt - 103);
+    last = first + 49;
+  } else {
+    return 0.0;
+  }
+  for (const auto& rx : reactions_) {
+    if (rx.mt >= first && rx.mt <= last)
+      xs += rx.evaluate(i, f);
+  }
+  return xs;
+}
+
 //==============================================================================
 // ChargedMaterialData implementation
 //==============================================================================
@@ -168,6 +204,16 @@ double ChargedMaterialData::macro_xs(double E, double density_mult) const
   double xs = 0.0;
   for (int j = 0; j < nuclide.size(); ++j) {
     xs += density[j] * data::charged_nuclides[nuclide[j]]->total(E);
+  }
+  return xs * density_mult;
+}
+
+double ChargedMaterialData::macro_reaction_xs(
+  int mt, double E, double density_mult) const
+{
+  double xs = 0.0;
+  for (int j = 0; j < nuclide.size(); ++j) {
+    xs += density[j] * data::charged_nuclides[nuclide[j]]->reaction_xs(mt, E);
   }
   return xs * density_mult;
 }
@@ -223,6 +269,15 @@ bool init_charged_material(Material& mat, std::set<std::string>* missing)
       d.nuclide.push_back(it->second);
       d.density.push_back(mat.atom_density_(i));
       any = true;
+
+      // Index for reaction rate tallies of individual nuclides
+      auto& index = data::charged_nuclide_index;
+      if (index.size() < N_CSDA_TYPES)
+        index.resize(N_CSDA_TYPES);
+      auto& row = index[csda_index(type)];
+      if (row.size() < data::nuclides.size())
+        row.resize(data::nuclides.size(), C_NONE);
+      row[mat.nuclide_[i]] = it->second;
     }
   }
   return any;
@@ -315,10 +370,36 @@ void sample_charged_reaction(
   }
 }
 
+double charged_micro_xs(ParticleType type, int i_nuclide, int mt, double E)
+{
+  const auto& index = data::charged_nuclide_index;
+  int k = csda_index(type);
+  if (k >= index.size() || i_nuclide >= index[k].size())
+    return 0.0;
+  int j = index[k][i_nuclide];
+  if (j == C_NONE)
+    return 0.0;
+  const auto& nuc = *data::charged_nuclides[j];
+  return (mt == 0) ? nuc.total(E) : nuc.reaction_xs(mt, E);
+}
+
+double charged_macro_xs(const Particle& p, int mt, double E)
+{
+  if (p.material() == MATERIAL_VOID)
+    return 0.0;
+  const auto& mat = *model::materials[p.material()];
+  if (mat.csda_nuclear_.empty())
+    return 0.0;
+  const auto& d = mat.csda_nuclear_[csda_index(p.type())];
+  return (mt == 0) ? d.macro_xs(E, p.density_mult())
+                   : d.macro_reaction_xs(mt, E, p.density_mult());
+}
+
 void free_memory_charged_reactions()
 {
   data::charged_nuclides.clear();
   data::charged_nuclide_map.clear();
+  data::charged_nuclide_index.clear();
 }
 
 } // namespace openmc

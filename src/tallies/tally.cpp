@@ -59,6 +59,8 @@ vector<int> active_tallies;
 vector<int> active_analog_tallies;
 vector<int> active_tracklength_tallies;
 vector<int> active_timed_tracklength_tallies;
+array<vector<int>, N_TRANSPORT_TYPES> tracklength_tallies_by_type;
+array<vector<int>, N_TRANSPORT_TYPES> csda_flight_tallies;
 vector<int> active_collision_tallies;
 vector<int> active_csda_tallies;
 vector<int> active_meshsurf_tallies;
@@ -1167,6 +1169,63 @@ void add_to_time_grid(vector<double> grid)
   model::time_grid.swap(merged);
 }
 
+//! Whether a tally can score particles with the given transport index
+static bool tally_scores_type(const Tally& tally, int transport_index)
+{
+  auto pf = tally.get_filter<ParticleFilter>();
+  if (!pf)
+    return true;
+  for (const auto& type : pf->particles()) {
+    if (type.transport_index() == transport_index)
+      return true;
+  }
+  return false;
+}
+
+//! Whether a track-length tally depends only on the path of the particle, so
+//! that the substeps of a straight flight at constant weight can be scored
+//! together
+static bool path_only_tally(const Tally& tally)
+{
+  if (tally.deriv_ != C_NONE)
+    return false;
+  for (auto score : tally.scores_) {
+    if (score != SCORE_FLUX)
+      return false;
+  }
+  for (auto i_nuclide : tally.nuclides_) {
+    if (i_nuclide != -1)
+      return false;
+  }
+  for (auto i_filt : tally.filters()) {
+    const auto* filter = model::tally_filters[i_filt].get();
+    switch (filter->type()) {
+    case FilterType::CELL:
+    case FilterType::CELL_INSTANCE:
+    case FilterType::DISTRIBCELL:
+    case FilterType::MATERIAL:
+    case FilterType::UNIVERSE:
+    case FilterType::PARTICLE:
+      break;
+    case FilterType::MESH: {
+      // Only meshes with convex elements (regular, rectilinear): their bins
+      // do not depend on how a straight track is divided. Cylindrical and
+      // spherical meshes assign a track that starts on the axis or at the
+      // origin to the first azimuthal bin, which per-substep scoring
+      // confines to the first substep.
+      const auto* mesh = dynamic_cast<const StructuredMesh*>(
+        model::meshes[static_cast<const MeshFilter*>(filter)->mesh()].get());
+      if (!mesh || !mesh->convex_elements())
+        return false;
+      break;
+    }
+    default:
+      return false;
+    }
+  }
+  return true;
+}
+
 void setup_active_tallies()
 {
   model::active_tallies.clear();
@@ -1230,6 +1289,25 @@ void setup_active_tallies()
       }
     }
   }
+
+  // Track-length tallies for each particle type. Skipping tallies whose
+  // ParticleFilter excludes the particle avoids evaluating their other
+  // filters (e.g. mesh ray tracing) for every track.
+  for (int t = 0; t < N_TRANSPORT_TYPES; ++t) {
+    model::tracklength_tallies_by_type[t].clear();
+    model::csda_flight_tallies[t].clear();
+    bool heavy_charged = settings::csda_transport && t >= 4;
+    for (auto i : model::active_tracklength_tallies) {
+      const auto& tally {*model::tallies[i]};
+      if (!tally_scores_type(tally, t))
+        continue;
+      if (heavy_charged && path_only_tally(tally)) {
+        model::csda_flight_tallies[t].push_back(i);
+      } else {
+        model::tracklength_tallies_by_type[t].push_back(i);
+      }
+    }
+  }
 }
 
 void free_memory_tally()
@@ -1246,6 +1324,10 @@ void free_memory_tally()
   model::active_analog_tallies.clear();
   model::active_tracklength_tallies.clear();
   model::active_timed_tracklength_tallies.clear();
+  for (int t = 0; t < N_TRANSPORT_TYPES; ++t) {
+    model::tracklength_tallies_by_type[t].clear();
+    model::csda_flight_tallies[t].clear();
+  }
   model::active_collision_tallies.clear();
   model::active_csda_tallies.clear();
   model::active_meshsurf_tallies.clear();

@@ -582,3 +582,20 @@ density. The bias factor does not change the expected rates, since the
 particle weight is reduced by exactly the expected weight removed by
 reactions. Ions have no collisions, so analog and collision estimators score
 nothing for them.
+
+Scoring Track-Length Tallies
+++++++++++++++++++++++++++++
+
+A track-length tally is scored on every substep only if its result can depend
+on the energy or time within the flight. Tallies that score only ``flux``,
+with any combination of cell, cell instance, distribcell, material, universe,
+particle, and regular or rectilinear mesh filters, depend only on the path of
+the particle. For these, the substeps are added up and scored once per
+straight segment travelled at constant weight. A segment ends when a biased
+reaction reduces the weight, when multiple scattering changes the direction,
+and at the end of the flight. A 50 MeV deuteron takes about 1250 substeps with
+the default settings, so this removes most of the cost of such tallies (mesh
+ray tracing in particular). The results are those of per-substep scoring up to
+round-off. Tallies are also only evaluated for the particle types admitted by
+their particle filter, and a regular or rectilinear mesh scores a track that
+starts and ends in the same element without ray tracing.

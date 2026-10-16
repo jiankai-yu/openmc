@@ -1453,6 +1453,26 @@ void StructuredMesh::bins_crossed(Position r0, Position r1, const Direction& u,
     vector<double>& lengths;
   };
 
+  // Fast path for tracks that start and end in the same convex element, e.g.
+  // the short substeps of charged particles. The starting element is found
+  // as in raytrace_mesh().
+  if (convex_elements() && (r1 - r0).norm() >= 2 * TINY_BIT) {
+    bool in_mesh0;
+    MeshIndex ijk0 = get_indices(r0 + TINY_BIT * u, in_mesh0);
+    if (in_mesh0) {
+      bool in_mesh1;
+      MeshIndex ijk1 = get_indices(r1 - TINY_BIT * u, in_mesh1);
+      bool same = in_mesh1;
+      for (int k = 0; k < n_dimension_ && same; ++k)
+        same = (ijk0[k] == ijk1[k]);
+      if (same) {
+        bins.push_back(get_bin_from_indices(ijk0));
+        lengths.push_back(1.0);
+        return;
+      }
+    }
+  }
+
   // Perform the mesh raytrace with the helper class.
   raytrace_mesh(r0, r1, u, TrackAggregator(this, bins, lengths));
 }

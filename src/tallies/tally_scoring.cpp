@@ -2623,11 +2623,25 @@ void score_csda_deposition(Particle& p)
 
 void score_tracklength_tally(Particle& p, double distance)
 {
+  const auto& tallies =
+    model::tracklength_tallies_by_type[p.type().transport_index()];
+  if (tallies.empty())
+    return;
 
   // Determine the tracklength estimate of the flux
   double flux = p.wgt() * distance;
 
-  score_tracklength_tally_general(p, flux, model::active_tracklength_tallies);
+  score_tracklength_tally_general(p, flux, tallies);
+}
+
+void score_csda_flight_tally(Particle& p, Position r_start, double flux)
+{
+  // Track-length filters use the segment from r_last to r
+  Position r_last = p.r_last();
+  p.r_last() = r_start;
+  score_tracklength_tally_general(
+    p, flux, model::csda_flight_tallies[p.type().transport_index()]);
+  p.r_last() = r_last;
 }
 
 void score_collision_tally(Particle& p)

@@ -341,6 +341,10 @@ public:
   void bins_crossed(Position r0, Position r1, const Direction& u,
     vector<int>& bins, vector<double>& lengths) const override;
 
+  //! Whether every mesh element is convex, so that a straight track that
+  //! starts and ends in the same element lies entirely inside it
+  virtual bool convex_elements() const { return false; }
+
   void surface_bins_crossed(Position r0, Position r1, const Direction& u,
     vector<int>& bins) const override;
 
@@ -508,6 +512,8 @@ public:
   RegularMesh(hid_t group);
 
   // Overridden methods
+  bool convex_elements() const override { return true; }
+
   int get_index_in_direction(double r, int i) const override;
 
   virtual std::string get_mesh_type() const override;
@@ -561,6 +567,8 @@ public:
   RectilinearMesh(hid_t group);
 
   // Overridden methods
+  bool convex_elements() const override { return true; }
+
   int get_index_in_direction(double r, int i) const override;
 
   virtual std::string get_mesh_type() const override;

@@ -381,6 +381,22 @@ void Particle::event_advance_csda()
       scatter = &mat.csda_scattering_;
   }
 
+  // Path-only track-length tallies (see model::csda_flight_tallies) are
+  // scored once per straight segment travelled at constant weight. The
+  // segment ends when the weight changes (biased reaction), the direction
+  // changes (scattering), or the flight ends.
+  const auto& flight_tallies = model::csda_flight_tallies[idx];
+  Position flight_start = r();
+  double flight_length = 0.0;
+  double flight_wgt = wgt();
+  auto score_flight = [&]() {
+    if (flight_length > 0.0)
+      score_csda_flight_tally(*this, flight_start, flight_wgt * flight_length);
+    flight_start = r();
+    flight_length = 0.0;
+    flight_wgt = wgt();
+  };
+
   while (true) {
     double E0 = E();
     double speed0 = this->speed();
@@ -468,6 +484,8 @@ void Particle::event_advance_csda()
     }
     if (!model::active_tracklength_tallies.empty()) {
       score_tracklength_tally(*this, s);
+      if (!flight_tallies.empty())
+        flight_length += s;
     }
     if (!model::active_csda_tallies.empty() && csda_deposit() > 0.0) {
       score_csda_deposition(*this);
@@ -494,6 +512,10 @@ void Particle::event_advance_csda()
       break;
     }
     if (react) {
+      // The weight changes at the reaction site
+      if (!flight_tallies.empty())
+        score_flight();
+
       // Bank the reaction products. With a bias factor B, each reaction
       // carries 1/B of the weight, and the particle continues with the rest
       // so that the expected weight removed per unit length is unbiased.
@@ -506,11 +528,15 @@ void Particle::event_advance_csda()
       double w = wgt() / settings::csda_nuclear_bias;
       sample_charged_reaction(*this, *nuclear, w);
       wgt() -= w;
+      flight_wgt = wgt();
     }
 
     // Multiple Coulomb scattering: accumulate the scattering parameters over
     // the substep and change the direction by the variance not yet applied
     if (scatter && density > 0.0 && s > 0.0) {
+      // The direction changes after the substep
+      if (!flight_tallies.empty())
+        score_flight();
       this->csda_scatter(*scatter, 0.5 * (E0 + E1), s * density);
       if (distance_left > 0.0) {
         // Inside the cell: the particle has left the surface it may have
@@ -533,6 +559,9 @@ void Particle::event_advance_csda()
       break;
     }
   }
+
+  if (!flight_tallies.empty())
+    score_flight();
 
   // Leave pre-event energy consistent with the current state for subsequent
   // surface tallies

@@ -208,6 +208,16 @@ extern vector<int> active_tallies;
 extern vector<int> active_analog_tallies;
 extern vector<int> active_tracklength_tallies;
 extern vector<int> active_timed_tracklength_tallies;
+//! Track-length tallies (not timed) that can score each transport particle
+//! type, i.e. tallies without a ParticleFilter or whose ParticleFilter
+//! contains the type. Indexed by ParticleType::transport_index(). For heavy
+//! charged particles in CSDA runs, the tallies in csda_flight_tallies are
+//! left out.
+extern array<vector<int>, N_TRANSPORT_TYPES> tracklength_tallies_by_type;
+//! Track-length tallies of heavy charged particles that depend only on the
+//! path (flux score, spatial and particle filters). They are scored once per
+//! straight segment of constant weight instead of once per CSDA substep.
+extern array<vector<int>, N_TRANSPORT_TYPES> csda_flight_tallies;
 extern vector<int> active_collision_tallies;
 //! Collision and analog tallies with a heating score, which receive the
 //! continuous energy deposition of heavy charged particles

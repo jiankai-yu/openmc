@@ -91,6 +91,15 @@ void score_analog_tally_mg(Particle& p);
 //! \param distance The distance in [cm] traveled by the particle
 void score_tracklength_tally(Particle& p, double distance);
 
+//! Score the CSDA flight tallies of a heavy charged particle (see
+//! model::csda_flight_tallies) for a straight segment from r_start to the
+//! current position, travelled at constant weight
+//
+//! \param p The particle, at the end of the segment
+//! \param r_start Start of the segment
+//! \param flux Weight times length of the segment
+void score_csda_flight_tally(Particle& p, Position r_start, double flux);
+
 //! Score time filtered tallies using a tracklength estimate of the flux.
 //
 //! This is triggered at every event (surface crossing, lattice crossing, or

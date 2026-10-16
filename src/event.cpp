@@ -117,8 +117,15 @@ void process_advance_particle_events()
     int64_t buffer_idx = simulation::advance_particle_queue[i].idx;
     Particle& p = simulation::particles[buffer_idx];
     p.event_advance();
-    if (!p.alive())
+    if (!p.alive()) {
+      // A particle can die while advancing (time cutoff, or a charged
+      // particle stopping or reacting); as in history-based mode, continue
+      // with its secondary particles
+      p.event_check_limit_and_revive();
+      if (p.alive())
+        dispatch_xs_event(buffer_idx);
       continue;
+    }
     if (p.collision_distance() > p.boundary().distance()) {
       simulation::surface_crossing_queue.thread_safe_append({p, buffer_idx});
     } else {

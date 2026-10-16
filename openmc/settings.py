@@ -2353,7 +2353,8 @@ class Settings:
                 csda['scattering'] = text.strip().lower() in ('true', '1')
             text = get_text(elem, 'nuclear_reactions')
             if text is not None:
-                csda['nuclear_reactions'] = text.strip().lower() in ('true', '1')
+                csda['nuclear_reactions'] = \
+                    text.strip().lower() in ('true', '1')
             text = get_text(elem, 'nuclear_bias')
             if text is not None:
                 csda['nuclear_bias'] = float(text)

@@ -452,6 +452,11 @@ void Particle::event_advance_csda()
     distance_total += s;
     distance_left -= s;
 
+    // Record a track point at the end of every substep, so that track files
+    // follow the slowing down (and scattering) within a flight
+    if (write_track())
+      write_particle_track(*this);
+
     if (stopped) {
       E() = 0.0;
       wgt() = 0.0;

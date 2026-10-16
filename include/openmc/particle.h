@@ -19,6 +19,7 @@ namespace openmc {
 
 // Forward declare the Surface class for use in Particle::cross_vacuum_bc, etc.
 class Surface;
+struct ScatteringMedium;
 
 /*
  * The Particle class encompasses data and methods for transporting particles
@@ -75,6 +76,25 @@ public:
   //! Advance a heavy charged particle to the next boundary in a series of
   //! continuous slowing down substeps, or until it stops
   void event_advance_csda();
+
+  //! Accumulate the multiple Coulomb scattering parameters of a heavy charged
+  //! particle over a substep
+  //
+  //! The Lynch-Dahl parameters are accumulated along the track since birth.
+  //! \param medium Scattering medium of the current material
+  //! \param E Mean kinetic energy over the substep in [eV]
+  //! \param t Mass thickness of the substep in [g/cm^2]
+  void csda_scatter(const ScatteringMedium& medium, double E, double t);
+
+  //! Change the direction by a Gaussian deflection whose variance is the
+  //! Lynch-Dahl variance of the whole track minus the variance already
+  //! applied, so that the angular width does not depend on the substep size
+  //
+  //! \param on_surface Signed index of the surface the particle is on, or
+  //!   SURFACE_NONE; the deflection is not applied (and remains pending) if
+  //!   it would reverse the side of this surface the particle moves to
+  //! \return Whether the direction was changed
+  bool csda_deflect(int on_surface);
 
   void event_cross_surface();
   void event_collide();

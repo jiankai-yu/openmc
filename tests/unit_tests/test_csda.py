@@ -6,14 +6,15 @@ import openmc
 def test_csda_settings_roundtrip(run_in_tmpdir):
     s = openmc.Settings(run_mode='fixed source', batches=1, particles=10)
     s.csda = {'energy_fraction': 0.9, 'energy_bounds': (1.0e3, 5.0e8),
-              'points_per_decade': 100, 'substeps': 4}
+              'points_per_decade': 100, 'substeps': 4, 'scattering': True}
     s.cutoff = {'energy_proton': 1.0e4, 'energy_alpha': 2.0e4,
                 'time_deuteron': 1.0e-6}
     s.export_to_xml()
 
     s = openmc.Settings.from_xml()
     assert s.csda == {'energy_fraction': 0.9, 'energy_bounds': (1.0e3, 5.0e8),
-                      'points_per_decade': 100, 'substeps': 4}
+                      'points_per_decade': 100, 'substeps': 4,
+                      'scattering': True}
     assert s.cutoff == {'energy_proton': 1.0e4, 'energy_alpha': 2.0e4,
                         'time_deuteron': 1.0e-6}
 
@@ -25,6 +26,7 @@ def test_csda_settings_roundtrip(run_in_tmpdir):
     {'energy_bounds': (1.0e3,)},
     {'points_per_decade': 5},
     {'substeps': 0},
+    {'scattering': 'yes'},
     {'step_size': 1.0},
 ])
 def test_csda_settings_invalid(options):

@@ -91,6 +91,10 @@ class Settings:
         :substeps:
             Number of substeps into which each energy step is divided (int,
             default 10)
+        :scattering:
+            Whether to change the direction of the particle after each
+            substep by multiple Coulomb scattering, sampled from a Gaussian
+            with the Lynch-Dahl width (bool, default False)
         :energy_bounds:
             Lower and upper kinetic energy per atomic mass unit in [eV/u] of
             the stopping power and range tables (tuple of two floats, default
@@ -744,6 +748,8 @@ class Settings:
                 cv.check_type('CSDA substeps', value, Integral)
                 cv.check_greater_than('CSDA substeps', value, 1,
                                       equality=True)
+            elif key == 'scattering':
+                cv.check_type('CSDA multiple scattering', value, bool)
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
@@ -1778,6 +1784,8 @@ class Settings:
                 subelement = ET.SubElement(element, key)
                 if key == 'energy_bounds':
                     subelement.text = ' '.join(str(x) for x in value)
+                elif isinstance(value, bool):
+                    subelement.text = str(value).lower()
                 else:
                     subelement.text = str(value)
 
@@ -2324,6 +2332,9 @@ class Settings:
             text = get_text(elem, 'substeps')
             if text is not None:
                 csda['substeps'] = int(text)
+            text = get_text(elem, 'scattering')
+            if text is not None:
+                csda['scattering'] = text.strip().lower() in ('true', '1')
             self.csda = csda
 
     def _electron_treatment_from_xml_element(self, root):

@@ -587,6 +587,47 @@ double electronic_stopping_power(
          (1.0 + (ratio - 1.0) * E_bethe / E);
 }
 
+//==============================================================================
+// Multiple Coulomb scattering (Lynch and Dahl, Nucl. Instr. Meth. B 58 (1991)
+// 6)
+//==============================================================================
+
+void scattering_parameters(const ScatteringMedium& medium, int z, double p,
+  double beta, double t, double& chi_c2, double& ln_chi_a2)
+{
+  // Characteristic angle: chi_c^2 = 4 pi N_A e^4 z^2 sum[Z(Z+1) X/A] t / (p
+  // beta c)^2, where 4 pi N_A e^4 = 0.157 MeV^2 cm^2/mol
+  double pv = p * beta;
+  chi_c2 = 0.157 * z * z * medium.total_weight * t / (pv * pv);
+
+  // Screening angle of each constituent, chi_a^2 = 2.007e-5 Z^(2/3) [1 +
+  // 3.34 (Z z alpha / beta)^2] / p^2, combined as a Z(Z+1)-weighted mean of
+  // its logarithm
+  constexpr double ALPHA {7.2973525693e-3};
+  ln_chi_a2 = 0.0;
+  for (int i = 0; i < medium.Z.size(); ++i) {
+    double Z = medium.Z[i];
+    double q = Z * z * ALPHA / beta;
+    double chi_a2 =
+      2.007e-5 * std::pow(Z, 2.0 / 3.0) * (1.0 + 3.34 * q * q) / (p * p);
+    ln_chi_a2 += medium.weight[i] * std::log(chi_a2);
+  }
+  ln_chi_a2 /= medium.total_weight;
+}
+
+double lynch_dahl_variance(double chi_c2, double ln_chi_a2)
+{
+  if (chi_c2 <= 0.0)
+    return 0.0;
+  constexpr double F {0.98};
+  double omega = chi_c2 / (1.167 * std::exp(ln_chi_a2));
+  double v = 0.5 * omega / (1.0 - F);
+  // For small v, (1 + v)/v ln(1 + v) - 1 = v/2 - v^2/6 + ...
+  double g =
+    (v < 1.0e-4) ? v * (0.5 - v / 6.0) : (1.0 + v) / v * std::log1p(v) - 1.0;
+  return chi_c2 / (1.0 + F * F) * g;
+}
+
 std::string csda_particle_name(ParticleType type)
 {
   switch (type.pdg_number()) {

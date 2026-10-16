@@ -261,6 +261,13 @@ element has the following attributes/sub-elements:
 
     *Default*: 10
 
+  :scattering:
+    Whether the direction of the particle is changed after each substep by
+    multiple Coulomb scattering, with a Gaussian deflection of Lynch-Dahl
+    width.
+
+    *Default*: false
+
   :energy_bounds:
     Lower and upper kinetic energy per atomic mass unit in [eV/u] of the
     tabulated stopping powers and ranges.

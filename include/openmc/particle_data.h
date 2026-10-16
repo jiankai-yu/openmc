@@ -523,6 +523,9 @@ private:
   int n_bank_ {0};
   double bank_second_E_ {0.0};
   double csda_deposit_ {0.0};
+  double mcs_chi_c2_ {0.0};
+  double mcs_ln_chi_a2_ {0.0};
+  double mcs_variance_ {0.0};
   double wgt_bank_ {0.0};
   int n_delayed_bank_[MAX_DELAYED_GROUPS];
 
@@ -674,6 +677,17 @@ public:
   // substep
   double& csda_deposit() { return csda_deposit_; }
   const double& csda_deposit() const { return csda_deposit_; }
+
+  // Multiple Coulomb scattering of a heavy charged particle: characteristic
+  // angle squared [rad^2] accumulated along the track since birth, and the
+  // chi_c^2-weighted sum of the log of the screening angle squared, and the
+  // variance of the projected angle [rad^2] already applied as deflections
+  double& mcs_chi_c2() { return mcs_chi_c2_; }
+  const double& mcs_chi_c2() const { return mcs_chi_c2_; }
+  double& mcs_ln_chi_a2() { return mcs_ln_chi_a2_; }
+  const double& mcs_ln_chi_a2() const { return mcs_ln_chi_a2_; }
+  double& mcs_variance() { return mcs_variance_; }
+  const double& mcs_variance() const { return mcs_variance_; }
 
   int& n_bank() { return n_bank_; }        // number of banked fission sites
   double& wgt_bank() { return wgt_bank_; } // weight of banked fission sites

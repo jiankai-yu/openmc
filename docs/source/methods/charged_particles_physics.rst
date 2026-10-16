@@ -437,9 +437,60 @@ The energy lost over each substep is deposited along the substep and is scored
 to ``heating`` tallies. When the particle reaches the energy cutoff, its
 remaining energy is deposited at the point where it stops.
 
+Multiple Coulomb Scattering
+---------------------------
+
+When the ``scattering`` option is enabled, the direction of the particle is
+changed after each substep by multiple Coulomb scattering on the nuclei of the
+material. The projected angular distribution is approximated by a Gaussian
+whose width :math:`\theta_0` is given by the formula of G. R. Lynch and O. I.
+Dahl (Nucl. Instr. Meth. B 58 (1991) 6),
+
+.. math::
+
+    \theta_0^2 = \frac{\chi_c^2}{1 + F^2} \left [ \frac{1 + v}{v} \ln (1 + v)
+    - 1 \right ], \quad v = \frac{\Omega}{2(1 - F)}, \quad
+    \Omega = \frac{\chi_c^2}{1.167 \chi_a^2}, \quad F = 0.98,
+
+with the characteristic angle and the screening angle
+
+.. math::
+
+    \chi_c^2 = 0.157 \, \frac{z^2 t}{(p\beta)^2} \sum_i \frac{Z_i (Z_i + 1)
+    X_i}{A_i}, \qquad \chi_{a,i}^2 = 2.007 \times 10^{-5} \, \frac{Z_i^{2/3}
+    \left [ 1 + 3.34 (Z_i z \alpha / \beta)^2 \right ]}{p^2},
+
+where :math:`t` is the mass thickness in g/cm\ :sup:`2`, :math:`p` the momentum
+in MeV/c, :math:`X_i/A_i` the moles of element :math:`i` per gram, and
+:math:`\ln \chi_a^2` is averaged over the elements with weights :math:`Z_i(Z_i
++ 1) X_i / A_i`.
+
+Because :math:`\theta_0^2` is not proportional to the thickness, applying the
+formula to each substep separately would make the width depend on the number of
+substeps (the sum of the variances of :math:`N` substeps is smaller than the
+variance of the whole path by roughly :math:`2 \times 0.038 \ln N`). Instead,
+:math:`\chi_c^2` (evaluated with :math:`p\beta` at the mean energy of each
+substep) and the :math:`\chi_c^2`-weighted :math:`\ln \chi_a^2` are
+accumulated along the track of the particle since its birth, and after each
+substep the direction is rotated by a Gaussian deflection whose variance is
+:math:`\theta_0^2` of the whole track minus the variance already applied. The
+angular width of the particle at any point therefore equals the Lynch-Dahl
+width of the path travelled, independent of the substep size, also across
+boundaries between materials. Two projected angles :math:`\theta_x,
+\theta_y` are sampled from the Gaussian and the direction is rotated by the
+polar angle :math:`\sqrt{\theta_x^2 + \theta_y^2}`.
+
+After a deflection inside a cell, the distance to the boundary is computed
+again for the new direction. When a substep ends on a boundary, the deflection
+is applied before the surface is crossed if the particle still leaves through
+that surface; otherwise (and at lattice boundaries) the variance is applied at
+the beginning of the next flight. The lateral displacement within a substep is
+not sampled explicitly; it builds up from the deflections of successive
+substeps, so substeps should be short compared with the lateral scale of
+interest.
+
 
 .. _Kaltiaisenaho: https://aaltodoc.aalto.fi/bitstream/handle/123456789/21004/master_Kaltiaisenaho_Toni_2016.pdf
-
 .. _Salvat: https://doi.org/10.1787/32da5043-en
 
 .. _Sternheimer: https://doi.org/10.1103/PhysRevB.26.6067

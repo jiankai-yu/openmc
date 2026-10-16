@@ -220,7 +220,8 @@ public:
   // Heavy charged particle stopping data
   double mean_excitation_energy_ {-1.0}; //!< User-specified I in [eV]
   int gas_ {-1}; //!< Gas (1), condensed (0), or determined from density (-1)
-  vector<CsdaTable> csda_; //!< Tables indexed by csda_index()
+  vector<CsdaTable> csda_;           //!< Tables indexed by csda_index()
+  ScatteringMedium csda_scattering_; //!< Composition for multiple scattering
 
 private:
   //----------------------------------------------------------------------------

@@ -16,6 +16,7 @@
 #include "openmc/hdf5_interface.h"
 #include "openmc/lattice.h"
 #include "openmc/material.h"
+#include "openmc/math_functions.h"
 #include "openmc/message_passing.h"
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
@@ -23,6 +24,7 @@
 #include "openmc/photon.h"
 #include "openmc/physics.h"
 #include "openmc/physics_mg.h"
+#include "openmc/random_dist.h"
 #include "openmc/random_lcg.h"
 #include "openmc/settings.h"
 #include "openmc/simulation.h"
@@ -160,6 +162,9 @@ void Particle::from_source(const SourceSite* src)
   fission() = false;
   zero_flux_derivs();
   lifetime() = 0.0;
+  mcs_chi_c2() = 0.0;
+  mcs_ln_chi_a2() = 0.0;
+  mcs_variance() = 0.0;
 #ifdef OPENMC_DAGMC_ENABLED
   history().reset();
 #endif
@@ -346,6 +351,12 @@ void Particle::event_advance_csda()
   // boundary, stops, or hits the time cutoff
   collision_distance() = INFINITY;
 
+  // Apply scattering accumulated over the last substeps before the particle
+  // reached a boundary (e.g. when it leaves a material into a void)
+  if (settings::csda_scattering && this->csda_deflect(surface())) {
+    boundary() = distance_to_boundary(*this);
+  }
+
   int idx = type().transport_index();
   double time_cutoff = settings::time_cutoff[idx];
   double E_cut = settings::energy_cutoff[idx];
@@ -353,11 +364,14 @@ void Particle::event_advance_csda()
   double distance_total = 0.0;
 
   const CsdaTable* table = nullptr;
+  const ScatteringMedium* scatter = nullptr;
   double density = 0.0;
   if (material() != MATERIAL_VOID) {
     const auto& mat = *model::materials[material()];
     table = &mat.csda_table(type());
     density = mat.density_gpcc() * density_mult();
+    if (settings::csda_scattering && !mat.csda_scattering_.empty())
+      scatter = &mat.csda_scattering_;
   }
 
   while (true) {
@@ -448,6 +462,27 @@ void Particle::event_advance_csda()
       wgt() = 0.0;
       break;
     }
+
+    // Multiple Coulomb scattering: accumulate the scattering parameters over
+    // the substep and change the direction by the variance not yet applied
+    if (scatter && density > 0.0 && s > 0.0) {
+      this->csda_scatter(*scatter, 0.5 * (E0 + E1), s * density);
+      if (distance_left > 0.0) {
+        // Inside the cell: the particle has left the surface it may have
+        // started on, and the flight continues in the new direction
+        if (s > TINY_BIT)
+          surface() = SURFACE_NONE;
+        if (this->csda_deflect(SURFACE_NONE)) {
+          boundary() = distance_to_boundary(*this);
+          distance_left = boundary().distance();
+        }
+      } else if (boundary().surface() != SURFACE_NONE) {
+        // On the boundary surface: deflect if the particle still leaves the
+        // cell through it, so that the surface crossing is unchanged
+        this->csda_deflect(boundary().surface());
+      }
+    }
+
     if (distance_left <= 0.0 || s == 0.0) {
       // Reached the boundary
       break;
@@ -461,6 +496,64 @@ void Particle::event_advance_csda()
   // Clear surface component if distance is long enough
   if (distance_total > TINY_BIT)
     surface() = SURFACE_NONE;
+}
+
+void Particle::csda_scatter(const ScatteringMedium& medium, double E, double t)
+{
+  // Momentum [MeV/c] and speed of the particle at the mean energy
+  double m = this->mass();
+  double pc = std::sqrt(E * (E + 2.0 * m));
+  double beta = pc / (E + m);
+  int z = type().charge_number();
+
+  double chi_c2, ln_chi_a2;
+  scattering_parameters(medium, z, pc * 1.0e-6, beta, t, chi_c2, ln_chi_a2);
+  mcs_chi_c2() += chi_c2;
+  mcs_ln_chi_a2() += chi_c2 * ln_chi_a2;
+}
+
+bool Particle::csda_deflect(int on_surface)
+{
+  if (mcs_chi_c2() <= 0.0)
+    return false;
+
+  // Variance of the projected angle not applied yet
+  double variance =
+    lynch_dahl_variance(mcs_chi_c2(), mcs_ln_chi_a2() / mcs_chi_c2());
+  double dv = variance - mcs_variance();
+  if (dv <= 0.0)
+    return false;
+
+  // Deflection from two independent projected Gaussian angles
+  double sigma = std::sqrt(dv);
+  double theta_x = sigma * normal_variate(0.0, 1.0, current_seed());
+  double theta_y = sigma * normal_variate(0.0, 1.0, current_seed());
+  double theta = std::sqrt(theta_x * theta_x + theta_y * theta_y);
+  double mu = std::cos(std::min(theta, PI));
+  double phi = std::atan2(theta_y, theta_x);
+  Direction u_new = rotate_angle(u(), mu, &phi, current_seed());
+
+  // A particle on a surface must keep the side towards which it moves; the
+  // variance otherwise remains pending for a later substep
+  if (on_surface != SURFACE_NONE) {
+    const auto& surf = *model::surfaces[std::abs(on_surface) - 1];
+    Direction n = surf.normal(r());
+    if (n.dot(u()) * n.dot(u_new) <= 0.0)
+      return false;
+  }
+  mcs_variance() = variance;
+  u() = u_new;
+
+  // Propagate the new direction to the lower coordinate levels
+  for (int j = 0; j < n_coord() - 1; ++j) {
+    if (coord(j + 1).rotated()) {
+      const auto& rot {model::cells[coord(j).cell()]->rotation_};
+      coord(j + 1).u() = coord(j).u().rotate(rot);
+    } else {
+      coord(j + 1).u() = coord(j).u();
+    }
+  }
+  return true;
 }
 
 void Particle::event_cross_surface()

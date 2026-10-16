@@ -136,6 +136,7 @@ extern array<double, 2>
   csda_energy_bounds;              //!< CSDA table energy bounds in [eV/u]
 extern int csda_points_per_decade; //!< CSDA table points per energy decade
 extern int csda_substeps;          //!< Number of CSDA substeps per energy step
+extern bool csda_scattering; //!< Multiple Coulomb scattering after substeps?
 extern int
   ifp_n_generation; //!< Number of generation for Iterated Fission Probability
 extern int

@@ -82,6 +82,40 @@ private:
 };
 
 //==============================================================================
+//! Composition of a medium for multiple Coulomb scattering (Lynch and Dahl,
+//! Nucl. Instr. Meth. B 58 (1991) 6)
+//==============================================================================
+
+struct ScatteringMedium {
+  vector<int> Z;            //!< Atomic number of each constituent
+  vector<double> weight;    //!< Z(Z+1) times moles per gram [mol/g]
+  double total_weight {0.}; //!< Sum of the weights [mol/g]
+
+  bool empty() const { return Z.empty(); }
+};
+
+//! Increment of the multiple scattering parameters over a path
+//
+//! \param[in] medium Scattering medium
+//! \param[in] z Charge number of the particle
+//! \param[in] p Momentum in [MeV/c]
+//! \param[in] beta Speed relative to the speed of light
+//! \param[in] t Mass thickness of the path in [g/cm^2]
+//! \param[out] chi_c2 Characteristic angle squared chi_c^2 [rad^2]
+//! \param[out] ln_chi_a2 Log of the screening angle squared ln(chi_a^2),
+//!   averaged over the constituents with their Z(Z+1) weights
+void scattering_parameters(const ScatteringMedium& medium, int z, double p,
+  double beta, double t, double& chi_c2, double& ln_chi_a2);
+
+//! Width of the Gaussian approximation of the projected angular distribution
+//! from the Lynch-Dahl formula (F = 0.98)
+//
+//! \param[in] chi_c2 Characteristic angle squared [rad^2]
+//! \param[in] ln_chi_a2 Log of the screening angle squared
+//! \return Variance theta_0^2 of the projected angle [rad^2]
+double lynch_dahl_variance(double chi_c2, double ln_chi_a2);
+
+//==============================================================================
 // Non-member functions
 //==============================================================================
 

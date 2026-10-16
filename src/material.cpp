@@ -673,6 +673,16 @@ void Material::init_csda()
   medium.gas = (gas_ >= 0) ? (gas_ == 1) : (density_gpcc_ < 0.01);
   medium.finalize(mean_excitation_energy_);
 
+  // Composition for multiple Coulomb scattering: Z(Z+1) times moles per gram
+  csda_scattering_ = ScatteringMedium {};
+  for (int i = 0; i < medium.Z.size(); ++i) {
+    double Z = medium.Z[i];
+    double w = Z * (Z + 1.0) * medium.atoms_per_g[i] / (N_AVOGADRO * 1.0e24);
+    csda_scattering_.Z.push_back(medium.Z[i]);
+    csda_scattering_.weight.push_back(w);
+    csda_scattering_.total_weight += w;
+  }
+
   csda_.clear();
   for (auto type :
     {ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),

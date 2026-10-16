@@ -168,6 +168,74 @@ TEST_CASE("CSDA range table")
   }
 }
 
+namespace {
+
+// Water: Z(Z+1) times moles per gram for H and O
+ScatteringMedium water_scattering()
+{
+  ScatteringMedium m;
+  double mol = 1.0 / 18.0153;
+  m.Z = {1, 8};
+  m.weight = {2.0 * 2.0 * mol, 72.0 * mol};
+  m.total_weight = m.weight[0] + m.weight[1];
+  return m;
+}
+
+} // namespace
+
+TEST_CASE("Lynch-Dahl width agrees with the Highland formula")
+{
+  // 200 MeV protons through 1 cm of water (X0 = 36.08 cm): Highland gives
+  // 13.6 MeV / (p beta) sqrt(x/X0) [1 + 0.038 ln(x/X0)] = 5.36 mrad. The
+  // Lynch-Dahl formula is more accurate; both agree to a few percent.
+  double T = 200.0;
+  double m = 938.272;
+  double p = std::sqrt(T * (T + 2.0 * m));
+  double beta = p / (T + m);
+  double chi_c2, ln_chi_a2;
+  scattering_parameters(water_scattering(), 1, p, beta, 1.0, chi_c2, ln_chi_a2);
+  double theta0 = std::sqrt(lynch_dahl_variance(chi_c2, ln_chi_a2));
+  double x = 1.0 / 36.08;
+  double highland =
+    13.6 / (p * beta) * std::sqrt(x) * (1.0 + 0.038 * std::log(x));
+  REQUIRE(highland == Approx(5.36e-3).epsilon(0.01));
+  REQUIRE(theta0 == Approx(highland).epsilon(0.08));
+}
+
+TEST_CASE("Lynch-Dahl variance properties")
+{
+  double p = 500.0;
+  double beta = 0.47;
+  double c1, a1, c2, a2;
+  auto water = water_scattering();
+  scattering_parameters(water, 1, p, beta, 1.0, c1, a1);
+  scattering_parameters(water, 1, p, beta, 2.0, c2, a2);
+
+  // chi_c^2 is proportional to the thickness; chi_a does not depend on it
+  REQUIRE(c2 == Approx(2.0 * c1));
+  REQUIRE(a2 == Approx(a1));
+
+  // The variance grows faster than linearly with thickness (log term), so
+  // summing the variances of two halves underestimates the total
+  double v1 = lynch_dahl_variance(c1, a1);
+  double v2 = lynch_dahl_variance(c2, a1);
+  REQUIRE(v2 > 2.0 * v1);
+  REQUIRE(lynch_dahl_variance(0.0, a1) == 0.0);
+
+  // Thin limit: variance -> chi_c^2 v / (2 (1 + F^2)) with v = chi_c^2 /
+  // (2 * 1.167 chi_a^2 (1 - F))
+  double tiny = 1.0e-16;
+  double chi_a2 = std::exp(a1);
+  double v = 0.5 * tiny / (1.167 * chi_a2 * 0.02);
+  REQUIRE(lynch_dahl_variance(tiny, a1) ==
+          Approx(tiny / (1.0 + 0.98 * 0.98) * 0.5 * v).epsilon(1e-3));
+
+  // Alpha particles (z = 2) scatter more than protons at the same p beta
+  double ca, aa;
+  scattering_parameters(water, 2, p, beta, 1.0, ca, aa);
+  REQUIRE(ca == Approx(4.0 * c1));
+}
+
 TEST_CASE("Heavy charged particle types")
 {
   REQUIRE(ParticleType::proton().transport_index() == 4);

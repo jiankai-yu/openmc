@@ -121,6 +121,7 @@ double csda_energy_fraction {CSDA_DEFAULT_ENERGY_FRACTION};
 array<double, 2> csda_energy_bounds {1.0e3, 1.0e9};
 int csda_points_per_decade {200};
 int csda_substeps {10};
+bool csda_scattering {false};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -669,6 +670,9 @@ void read_settings_xml(pugi::xml_node root)
       if (csda_substeps < 1) {
         fatal_error("Number of CSDA substeps must be at least 1.");
       }
+    }
+    if (check_for_node(node_csda, "scattering")) {
+      csda_scattering = get_node_value_bool(node_csda, "scattering");
     }
   }
 

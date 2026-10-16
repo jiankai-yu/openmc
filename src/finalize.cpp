@@ -100,6 +100,7 @@ int openmc_finalize()
   settings::csda_energy_bounds = {1.0e3, 1.0e9};
   settings::csda_points_per_decade = 200;
   settings::csda_substeps = 10;
+  settings::csda_scattering = false;
   settings::entropy_on = false;
   settings::event_based = false;
   settings::free_gas_threshold = 400.0;

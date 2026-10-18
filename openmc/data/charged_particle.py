@@ -72,6 +72,54 @@ for _first, _p in ((600, 'proton'), (650, 'deuteron'), (700, 'triton'),
 #: Rest energy of the neutron in [eV]
 _NEUTRON_REST_ENERGY = 939.56542052e6
 
+#: Sum reactions and the ranges of their partial reactions. NJOY may list a
+#: sum together with its partials (e.g. MT 103 and MT 601 in JENDL-5 proton
+#: data); MT 4 is the sum of MT 51-91 as for incident neutrons, MT 50 being
+#: the (z,n0) reaction.
+REDUNDANT_SUMS = {4: [range(51, 92), range(50, 92)],
+                  103: [range(600, 650)], 104: [range(650, 700)],
+                  105: [range(700, 750)], 106: [range(750, 800)],
+                  107: [range(800, 850)]}
+
+
+def remove_redundant_reactions(data):
+    """Remove reactions that duplicate others from charged-particle data.
+
+    Reactions are sampled with probabilities proportional to their cross
+    sections, so a reaction must not be counted twice. Gas and particle
+    production cross sections (MT 201-207) are removed. A sum (MT 4,
+    103-107) listed together with partial reactions is removed if it equals
+    their sum; otherwise it is kept and a warning is issued.
+
+    Parameters
+    ----------
+    data : IncidentChargedParticle
+        Data whose reactions are modified in place
+
+    """
+    for mt in range(201, 208):
+        data.reactions.pop(mt, None)
+
+    for mt, groups in REDUNDANT_SUMS.items():
+        if mt not in data.reactions:
+            continue
+        xs = data.reactions[mt]['xs']
+        found = False
+        for parts in groups:
+            present = [m for m in parts if m in data.reactions]
+            if not present:
+                continue
+            found = True
+            total = sum(data.reactions[m]['xs'] for m in present)
+            if np.allclose(xs, total, rtol=1e-5, atol=1e-6 * xs.max()):
+                del data.reactions[mt]
+                break
+        else:
+            if found:
+                warn(f'{data.particle} + {data.name}, MT={mt}: cross section '
+                     'differs from the sum of its partial reactions; both '
+                     'are kept.')
+
 
 def default_products(mt, q_value, particle, awr):
     """Products of a reaction given without product data.
@@ -481,6 +529,9 @@ class IncidentChargedParticle:
                     ace, jxs[18], jxs[19], m, angle, True)]
                 data.reactions[mt]['products'].append(product)
                 data.reactions[mt]['center_of_mass'].append(False)
+
+        # Gas production and sums of partial reactions that are present
+        remove_redundant_reactions(data)
 
         # Reactions given without data for any emitted particle
         for mt, rx in data.reactions.items():

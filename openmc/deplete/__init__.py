@@ -13,6 +13,7 @@ from .independent_operator import *
 from .microxs import *
 from .activation import *
 from .damage import *
+from .gas import *
 from .reaction_rates import *
 from .atom_number import *
 from .stepresult import *

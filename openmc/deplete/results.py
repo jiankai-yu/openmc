@@ -343,6 +343,59 @@ class Results(list):
         return get_dpa(self, mat, parts, efficiency, displacement_energies,
                        rate_units, by_nuclide)
 
+    def get_gas(self, mat: Material | str, units: str = 'appm',
+                implanted=None):
+        """Get the gas (H and He isotopes) of a material over time
+
+        As the APPM output of FISPACT-II. See :func:`openmc.deplete.get_gas`.
+
+        Parameters
+        ----------
+        mat : openmc.Material, str
+            Material object or material id to evaluate
+        units : {'appm', 'atoms', 'atom/cm3'}
+            Units of the gas amounts
+        implanted : dict, optional
+            Atoms of each gas nuclide added per source particle, e.g. beam
+            ions that stop in the material
+
+        Returns
+        -------
+        times : numpy.ndarray
+            Array of times in [s]
+        gas : dict of str to numpy.ndarray
+            H1, H2, H3, He3, He4 and the totals 'H' and 'He'
+
+        """
+        from .gas import get_gas
+        return get_gas(self, mat, units, implanted)
+
+    def get_gas_rate(self, mat: Material | str, units: str = 'appm/s',
+                     implanted=None):
+        """Get the gas production rate of a material in each step
+
+        See :func:`openmc.deplete.get_gas_rate`.
+
+        Parameters
+        ----------
+        mat : openmc.Material, str
+            Material object or material id to evaluate
+        units : {'appm/s', 'atoms/s'}
+            Units of the rates
+        implanted : dict, optional
+            Atoms of each gas nuclide added per source particle
+
+        Returns
+        -------
+        times : numpy.ndarray
+            Start of each step in [s]
+        rates : dict of str to numpy.ndarray
+            Production rate of H1, H2, H3, He3, He4, 'H' and 'He'
+
+        """
+        from .gas import get_gas_rate
+        return get_gas_rate(self, mat, units, implanted)
+
     def get_mass(self,
         mat: Material | str,
         nuc: str,

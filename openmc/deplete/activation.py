@@ -206,6 +206,17 @@ class ChargedActivationData:
         """Sum of the residual production cross sections [b]"""
         return sum(self.residuals.values())
 
+    @property
+    def removal(self):
+        """Cross section of the reactions that change the target [b], i.e.
+        that remove the projectile (not inelastic scattering)"""
+        return sum(v for k, v in self.residuals.items() if k != self.target)
+
+    def group_removal(self, edges):
+        """Group-averaged :attr:`removal` cross section [b]"""
+        average = _group_averager(self.energy, edges, self.interpolation)
+        return average(np.asarray(self.removal, dtype=float))
+
     @classmethod
     def from_endf(cls, filename, projectile=None):
         """Read production cross sections from an ENDF-6 evaluation
@@ -303,8 +314,11 @@ class ChargedActivationData:
                 channels.append(('res', openmc.data.gnds_name(zr, ar), xs,
                                  None))
             # Light particles from the MT number, unless given as products
-            # (MF6, or MF10 of MT 5)
-            if not light and emitted and not (mt == 5 and mt in mf10):
+            # (MF6, or MF10 of MT 5). Inelastic scattering, which only
+            # re-emits the projectile, produces no new light nuclide.
+            inelastic = emitted == {PROJECTILE_SYMBOL[projectile]: 1}
+            if not light and emitted and not inelastic and \
+                    not (mt == 5 and mt in mf10):
                 for s, k in emitted.items():
                     if s in _PARTICLE_LIGHT:
                         channels.append(('gas', _PARTICLE_LIGHT[s], xs, k))

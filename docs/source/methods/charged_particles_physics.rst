@@ -698,6 +698,23 @@ distributions of the evaluations (MF6). Both return equivalent damage energy
 cross sections that combine with the fluxes of each ion in
 :func:`openmc.deplete.get_dpa` or :func:`openmc.deplete.dpa_per_source`.
 
+Gas Production
+++++++++++++++
+
+The light nuclides emitted by reactions (H1, H2, H3, He3, He4) are channels
+of the depletion chain and decay with it (e.g. H3 to He3), so the depleted
+inventory holds the accumulated gas. :meth:`openmc.deplete.Results.get_gas`
+returns it in appm (atoms per million atoms of the material), atoms or
+atom/cm3, as the APPM output of FISPACT-II, and
+:meth:`openmc.deplete.Results.get_gas_rate` the production rate in each
+step. Inelastic scattering, which re-emits the projectile, produces no gas.
+
+Ions of the beam that stop in the material are not produced by reactions.
+:func:`openmc.deplete.stopped_fraction` estimates them per source ion as one
+minus the ions removed by reactions (removal cross sections collapsed with
+the ion flux) and the leakage; they are added with the ``implanted``
+argument, e.g. ``implanted={'H1': f}`` for a proton beam.
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

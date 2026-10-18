@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import openmc
 import openmc.deplete as dep
 from openmc.deplete.chain import is_charged_reaction, reaction_secondaries
 from openmc.deplete.reaction_rates import ReactionRates
@@ -147,6 +148,43 @@ def test_robinson_partition():
     assert np.all(own < T) and np.all(np.diff(own / T) < 0)
     # Lighter recoil in W: larger electronic losses at the same energy
     assert _robinson(1e6, 2, 4.0, 74, 183.84) < own[2]
+
+
+def test_gas():
+    # W184 with H1 and He4 growing during 10 s at 1e15 /s, then cooling
+    steps = [_Step(0.0, 1e15, {'W184': 0.06}),
+             _Step(10.0, 0.0, {'W184': 0.06, 'H1': 1e-6, 'He4': 2e-7}),
+             _Step(20.0, 0.0, {'W184': 0.06, 'H1': 1e-6, 'He4': 2e-7})]
+    results = _Results(steps)
+    times, gas = dep.get_gas(results, '1')
+    total = 0.06 + 1.2e-6
+    assert gas['H1'][1] == pytest.approx(1e-6 / total * 1e6)
+    assert gas['He'][2] == pytest.approx(2e-7 / total * 1e6)
+    assert gas['H3'][1] == 0.0
+    _, atoms = dep.get_gas(results, '1', 'atoms')
+    assert atoms['H'][1] == pytest.approx(1e-6 * 1e24 * 2.0)
+    # Implanted: 0.5 H1 per source particle during the 10 s
+    _, imp = dep.get_gas(results, '1', 'atoms', implanted={'H1': 0.5})
+    assert imp['H1'][2] - atoms['H1'][2] == pytest.approx(0.5 * 1e16)
+    t, rate = dep.get_gas_rate(results, '1', 'atoms/s')
+    assert list(t) == [0.0, 10.0]
+    assert rate['He4'] == pytest.approx([2e-7 * 2e24 / 10.0, 0.0])
+    with pytest.raises(ValueError):
+        dep.get_gas(results, '1', implanted={'W184': 1.0})
+
+
+def test_removal(data):
+    # Inelastic scattering (residual = target) does not remove the projectile
+    data.residuals['W184'] = np.array([0.5, 0.5, 0.5])
+    assert np.allclose(data.removal, data.nonelastic - 0.5)
+    material = openmc.Material()
+    material.add_nuclide('W184', 0.06, 'ao')
+    material.set_density('atom/b-cm', 0.06)
+    edges = [2.0e7, 1.0e8]
+    flux = [0.1]
+    f = dep.stopped_fraction(material, [data], edges, flux, leakage=0.01)
+    assert f == pytest.approx(1.0 - 0.06 * data.group_removal(edges)[0]
+                              * 0.1 - 0.01)
 
 
 def test_chain_matrix(data):

@@ -1781,10 +1781,14 @@ class Material(IDManagerMixin):
         elif units == 'W/kg':
             multiplier = 1000.0 / self.get_mass_density()
 
+        # Half-lives from the chain that gives the decay energies
+        from openmc.deplete.chain import _get_chain
+        chain = _get_chain() if openmc.config.get('chain_file') else False
+
         decayheat = {}
         for nuclide, atoms_per_bcm in self.get_nuclide_atom_densities().items():
             decay_erg = openmc.data.decay_energy(nuclide)
-            inv_seconds = openmc.data.decay_constant(nuclide)
+            inv_seconds = openmc.data.decay_constant(nuclide, chain_file=chain)
             decay_erg *= openmc.data.JOULE_PER_EV
             decayheat[nuclide] = inv_seconds * decay_erg * 1e24 * atoms_per_bcm * multiplier
 

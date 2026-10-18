@@ -40,6 +40,7 @@ option(OPENMC_USE_MPI         "Enable MPI"                                      
 option(OPENMC_USE_UWUW        "Enable UWUW"                                          OFF)
 option(OPENMC_FORCE_FETCHCONTENT "Fetch dependencies instead of finding packages"  OFF)
 option(OPENMC_ENABLE_STRICT_FP "Enable strict FP flags to improve test portability"  OFF)
+option(OPENMC_USE_INCL        "Enable INCL++ (from Geant4) for reactions above the data" OFF)
 
 message(STATUS "OPENMC_USE_OPENMP ${OPENMC_USE_OPENMP}")
 message(STATUS "OPENMC_BUILD_TESTS ${OPENMC_BUILD_TESTS}")
@@ -338,6 +339,7 @@ list(APPEND libopenmc_SOURCES
   src/cross_sections.cpp
   src/charged_reactions.cpp
   src/csda.cpp
+  src/incl_interface.cpp
   src/dagmc.cpp
   src/distribution.cpp
   src/distribution_angle.cpp
@@ -524,6 +526,45 @@ target_link_libraries(libopenmc_objects PUBLIC ${ldflags} ${HDF5_LIBRARIES}
                       ${HDF5_HL_LIBRARIES} fmt::fmt ${CMAKE_DL_LIBS})
 
 target_link_libraries(libopenmc_objects PUBLIC pugixml::pugixml)
+
+#===============================================================================
+# INCL++ intranuclear cascade from Geant4 (found with geant4-config)
+#===============================================================================
+
+if(OPENMC_USE_INCL)
+  find_program(GEANT4_CONFIG geant4-config
+    HINTS ${GEANT4_DIR}/bin $ENV{GEANT4_DIR}/bin REQUIRED)
+  execute_process(COMMAND ${GEANT4_CONFIG} --prefix
+    OUTPUT_VARIABLE GEANT4_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND ${GEANT4_CONFIG} --version
+    OUTPUT_VARIABLE GEANT4_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND ${GEANT4_CONFIG} --cflags
+    OUTPUT_VARIABLE GEANT4_CFLAGS OUTPUT_STRIP_TRAILING_WHITESPACE)
+  separate_arguments(GEANT4_CFLAGS UNIX_COMMAND "${GEANT4_CFLAGS}")
+  message(STATUS "Found Geant4 ${GEANT4_VERSION}: ${GEANT4_PREFIX}")
+  # Geant4 flags only for the interface source
+  set_source_files_properties(src/incl_interface.cpp PROPERTIES
+    COMPILE_OPTIONS "${GEANT4_CFLAGS}")
+  target_compile_definitions(libopenmc_objects PRIVATE OPENMC_INCL_ENABLED)
+  # Libraries from geant4-config, by full path, without visualization,
+  # interfaces and analysis (which would bring in another HDF5)
+  execute_process(COMMAND ${GEANT4_CONFIG} --libs
+    OUTPUT_VARIABLE GEANT4_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+  separate_arguments(GEANT4_LIBS UNIX_COMMAND "${GEANT4_LIBS}")
+  foreach(flag ${GEANT4_LIBS})
+    if(flag MATCHES "^-l(.*)$")
+      set(lib ${CMAKE_MATCH_1})
+      if(NOT lib MATCHES "OpenGL|Tree|FR|GMocren|RayTracer|VRML|ToolsSG|vis_|modeling|gdml|interfaces|geomtext|analysis|graphics_reps|readout|error_propagation|physicslists|run|event|tracking|mctruth|parmodels")
+        target_link_libraries(libopenmc_objects PUBLIC
+          ${GEANT4_PREFIX}/lib/lib${lib}${CMAKE_SHARED_LIBRARY_SUFFIX})
+      endif()
+    endif()
+  endforeach()
+  # The Geant4 libraries may need a newer libstdc++ than the system
+  # compiler's: link and run with the one next to them
+  target_link_options(libopenmc_objects PUBLIC "-L${GEANT4_PREFIX}/lib"
+    "-Wl,-rpath,${GEANT4_PREFIX}/lib")
+endif()
 
 if(OPENMC_USE_DAGMC)
   target_compile_definitions(libopenmc_objects PUBLIC OPENMC_DAGMC_ENABLED)

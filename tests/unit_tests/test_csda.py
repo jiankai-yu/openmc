@@ -74,3 +74,17 @@ def test_heavy_charged_particle_types():
     source = openmc.IndependentSource(particle='proton')
     elem = source.to_xml_element()
     assert openmc.ParticleType(elem.get('particle')) == openmc.ParticleType.PROTON
+
+
+def test_csda_incl_settings(run_in_tmpdir):
+    settings = openmc.Settings()
+    settings.csda = {'nuclear_reactions': True, 'incl': True,
+                     'incl_energy': 1.5e8}
+    settings.export_to_xml()
+    read = openmc.Settings.from_xml()
+    assert read.csda['incl'] is True
+    assert read.csda['incl_energy'] == pytest.approx(1.5e8)
+    with pytest.raises(ValueError):
+        settings.csda = {'incl_energy': -1.0}
+    with pytest.raises(TypeError):
+        settings.csda = {'incl': 'yes'}

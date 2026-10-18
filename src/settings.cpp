@@ -124,6 +124,8 @@ int csda_substeps {10};
 bool csda_scattering {false};
 bool csda_nuclear {false};
 double csda_nuclear_bias {1.0};
+bool incl {false};
+double incl_energy {2.0e8};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -683,6 +685,15 @@ void read_settings_xml(pugi::xml_node root)
       csda_nuclear_bias = std::stod(get_node_value(node_csda, "nuclear_bias"));
       if (csda_nuclear_bias < 1.0) {
         fatal_error("CSDA nuclear reaction bias factor must be at least 1.");
+      }
+    }
+    if (check_for_node(node_csda, "incl")) {
+      incl = get_node_value_bool(node_csda, "incl");
+    }
+    if (check_for_node(node_csda, "incl_energy")) {
+      incl_energy = std::stod(get_node_value(node_csda, "incl_energy"));
+      if (incl_energy <= 0.0) {
+        fatal_error("INCL energy threshold must be positive.");
       }
     }
   }

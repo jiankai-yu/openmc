@@ -9,6 +9,7 @@
 #include "openmc/endf.h"
 #include "openmc/error.h"
 #include "openmc/ifp.h"
+#include "openmc/incl_interface.h"
 #include "openmc/material.h"
 #include "openmc/math_functions.h"
 #include "openmc/message_passing.h"
@@ -46,23 +47,30 @@ void collision(Particle& p)
   ++(p.n_collision());
   p.secondary_bank_index() = p.local_secondary_bank().size();
 
-  // Sample reaction for the material the particle is in
-  switch (p.type().pdg_number()) {
-  case PDG_NEUTRON:
-    sample_neutron_reaction(p);
-    break;
-  case PDG_PHOTON:
-    sample_photon_reaction(p);
-    break;
-  case PDG_ELECTRON:
-    sample_electron_reaction(p);
-    break;
-  case PDG_POSITRON:
-    sample_positron_reaction(p);
-    break;
-  default:
-    fatal_error("Unsupported particle PDG for collision sampling.");
-  }
+  // Sample reaction for the material the particle is in. Neutrons above the
+  // range of the neutron data react through INCL++ and are absorbed.
+  if (settings::incl && p.type().is_neutron() &&
+      p.E() > incl_neutron_energy()) {
+    incl_sample(p, p.wgt());
+    p.wgt() = 0.0;
+    p.event() = TallyEvent::ABSORB;
+  } else
+    switch (p.type().pdg_number()) {
+    case PDG_NEUTRON:
+      sample_neutron_reaction(p);
+      break;
+    case PDG_PHOTON:
+      sample_photon_reaction(p);
+      break;
+    case PDG_ELECTRON:
+      sample_electron_reaction(p);
+      break;
+    case PDG_POSITRON:
+      sample_positron_reaction(p);
+      break;
+    default:
+      fatal_error("Unsupported particle PDG for collision sampling.");
+    }
 
   if (settings::weight_windows_on) {
     auto [ww_found, ww] = search_weight_window(p);

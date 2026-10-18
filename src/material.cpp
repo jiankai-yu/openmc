@@ -16,6 +16,7 @@
 #include "openmc/error.h"
 #include "openmc/file_utils.h"
 #include "openmc/hdf5_interface.h"
+#include "openmc/incl_interface.h"
 #include "openmc/math_functions.h"
 #include "openmc/message_passing.h"
 #include "openmc/mgxs_interface.h"
@@ -902,6 +903,13 @@ void Material::calculate_xs(Particle& p) const
 
 void Material::calculate_neutron_xs(Particle& p) const
 {
+  // Above the neutron data, only INCL++ reactions are sampled
+  if (settings::incl && p.E() > incl_neutron_energy()) {
+    p.macro_xs().total =
+      incl_macro_xs(p.material(), p.type(), p.E(), p.density_mult());
+    return;
+  }
+
   // Find energy index on energy grid
   int neutron = ParticleType::neutron().transport_index();
   int i_grid =

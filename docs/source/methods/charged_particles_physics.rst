@@ -583,6 +583,38 @@ particle weight is reduced by exactly the expected weight removed by
 reactions. Ions have no collisions, so analog and collision estimators score
 nothing for them.
 
+Reactions Above the Data: INCL++
+++++++++++++++++++++++++++++++++
+
+Evaluated light-ion reaction data end at 200 MeV or below, and neutron data
+at 20-200 MeV. When OpenMC is built with ``OPENMC_USE_INCL`` (against a
+Geant4 installation, found with ``geant4-config``) and the ``incl`` option of
+the ``csda`` settings is on, reactions above these energies are sampled with
+the Liege intranuclear cascade model INCL++ followed by the Geant4
+pre-compound and evaporation de-excitation:
+
+- n, p, d, t, :sup:`3`\ He and alpha above ``incl_energy`` (200 MeV by
+  default) react with any nuclide of the material; neutrons do so already
+  above the top of the neutron data if that is lower.
+- The inelastic cross sections are the Glauber-Gribov parametrizations of
+  Geant4, tabulated for every nuclide of every material at initialization.
+- Emitted n, p, d, t, :sup:`3`\ He and alpha particles (and photons, if
+  photon transport is on) are banked as secondaries. Pions, heavier
+  fragments and the residual nucleus are not transported, and their energy
+  is not tallied.
+- The Geant4 random number engine is seeded from the particle's random
+  number stream before each reaction, so results are reproducible. Geant4
+  is initialized in a separate thread, and every OpenMP thread is set up as
+  a Geant4 worker with its own INCL++ instance.
+
+.. code-block:: python
+
+    settings.csda = {'nuclear_reactions': True, 'incl': True,
+                     'incl_energy': 200e6, 'energy_bounds': [1e3, 2e9]}
+
+The Geant4 data sets (``G4ENSDFSTATEDATA``, ``G4LEVELGAMMADATA``,
+``G4INCLDATA``, ...) must be found through their environment variables.
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

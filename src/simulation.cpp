@@ -9,6 +9,7 @@
 #include "openmc/event.h"
 #include "openmc/geometry_aux.h"
 #include "openmc/ifp.h"
+#include "openmc/incl_interface.h"
 #include "openmc/material.h"
 #include "openmc/message_passing.h"
 #include "openmc/nuclide.h"
@@ -86,6 +87,7 @@ int openmc_simulation_init()
   // Initialize nuclear data (energy limits, log grid)
   if (settings::run_CE) {
     initialize_data();
+    incl_initialize();
   }
 
   // Determine how much work each process should do

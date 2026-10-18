@@ -766,6 +766,11 @@ class Settings:
                 cv.check_type('CSDA nuclear bias', value, Real)
                 cv.check_greater_than('CSDA nuclear bias', value, 1.0,
                                       equality=True)
+            elif key == 'incl':
+                cv.check_type('INCL++ reactions', value, bool)
+            elif key == 'incl_energy':
+                cv.check_type('INCL++ energy threshold', value, Real)
+                cv.check_greater_than('INCL++ energy threshold', value, 0.0)
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
@@ -2358,6 +2363,12 @@ class Settings:
             text = get_text(elem, 'nuclear_bias')
             if text is not None:
                 csda['nuclear_bias'] = float(text)
+            text = get_text(elem, 'incl')
+            if text is not None:
+                csda['incl'] = text.strip().lower() in ('true', '1')
+            text = get_text(elem, 'incl_energy')
+            if text is not None:
+                csda['incl_energy'] = float(text)
             self.csda = csda
 
     def _electron_treatment_from_xml_element(self, root):

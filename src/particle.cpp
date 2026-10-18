@@ -15,6 +15,7 @@
 #include "openmc/error.h"
 #include "openmc/geometry.h"
 #include "openmc/hdf5_interface.h"
+#include "openmc/incl_interface.h"
 #include "openmc/lattice.h"
 #include "openmc/material.h"
 #include "openmc/math_functions.h"
@@ -397,6 +398,11 @@ void Particle::event_advance_csda()
     flight_wgt = wgt();
   };
 
+  // Above settings::incl_energy, reactions in any material are sampled with
+  // INCL++ instead of the reaction data
+  bool incl_material =
+    settings::incl && material() != MATERIAL_VOID && density > 0.0;
+
   while (true) {
     double E0 = E();
     double speed0 = this->speed();
@@ -427,9 +433,12 @@ void Particle::event_advance_csda()
     // nonelastic cross section at the start of the substep, multiplied by the
     // bias factor. The substep ends at the reaction site.
     bool react = false;
-    if (nuclear && s > 0.0) {
+    bool use_incl = incl_material && E0 > settings::incl_energy;
+    if ((nuclear || use_incl) && s > 0.0) {
       double xs =
-        nuclear->macro_xs(E0, density_mult()) * settings::csda_nuclear_bias;
+        (use_incl ? incl_macro_xs(material(), type(), E0, density_mult())
+                  : nuclear->macro_xs(E0, density_mult())) *
+        settings::csda_nuclear_bias;
       if (xs > 0.0) {
         double d = -std::log(prn(current_seed())) / xs;
         if (d < s) {
@@ -520,13 +529,19 @@ void Particle::event_advance_csda()
       // carries 1/B of the weight, and the particle continues with the rest
       // so that the expected weight removed per unit length is unbiased.
       if (settings::csda_nuclear_bias == 1.0) {
-        sample_charged_reaction(*this, *nuclear, wgt());
+        if (use_incl)
+          incl_sample(*this, wgt());
+        else
+          sample_charged_reaction(*this, *nuclear, wgt());
         wgt() = 0.0;
         event() = TallyEvent::ABSORB;
         break;
       }
       double w = wgt() / settings::csda_nuclear_bias;
-      sample_charged_reaction(*this, *nuclear, w);
+      if (use_incl)
+        incl_sample(*this, w);
+      else
+        sample_charged_reaction(*this, *nuclear, w);
       wgt() -= w;
       flight_wgt = wgt();
     }

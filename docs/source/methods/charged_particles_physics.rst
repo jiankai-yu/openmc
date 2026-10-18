@@ -657,6 +657,28 @@ The fluxes are cell track-length tallies per source particle, and
         [target], [flux], [micro], chain_file=chain,
         normalization_mode='source-rate')
 
+Displacements per Atom
+++++++++++++++++++++++
+
+:meth:`openmc.deplete.Results.get_dpa` gives the displacement rate and the
+accumulated displacements per atom of a depleted material as in FISPACT-II.
+The damage energy cross sections :math:`d_{i,g}` (MT 444, eV-b) of each
+nuclide, read from ENDF-6 files with
+:func:`openmc.deplete.damage_energy_from_endf` or from the HDF5 neutron data
+with :func:`openmc.deplete.damage_energy_from_hdf5`, are combined with the
+group fluxes :math:`\phi_g` of the transport in the NRT model:
+
+.. math::
+
+    \dot{D}(t) = \frac{\eta}{\sum_i N_i(t)} \sum_i N_i(t)
+                 \frac{\sum_g d_{i,g} \phi_g}{2 E_d(Z_i)}
+
+where :math:`N_i(t)` are the atoms after transmutation, :math:`\eta = 0.8`
+and :math:`E_d` the displacement energies of FISPACT-II
+(:data:`openmc.deplete.DISPLACEMENT_ENERGY`, 25 eV for other elements). The
+rate is given per second or per year; the accumulated DPA integrates it over
+the depletion steps with their source rates.
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

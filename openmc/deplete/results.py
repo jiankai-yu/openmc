@@ -295,6 +295,54 @@ class Results(list):
 
         return times, decay_heat
 
+    def get_dpa(
+            self,
+            mat: Material | str,
+            parts,
+            efficiency: float = 0.8,
+            displacement_energies=None,
+            rate_units: str = '1/s',
+            by_nuclide: bool = False
+    ):
+        """Get displacements per atom of a material over time
+
+        The NRT displacement rate is evaluated with the composition at each
+        time, as in FISPACT-II. See :func:`openmc.deplete.get_dpa`.
+
+        Parameters
+        ----------
+        mat : openmc.Material, str
+            Material object or material id to evaluate
+        parts : sequence of (dict, numpy.ndarray)
+            For each particle type, group damage energy cross sections
+            [eV-b] by nuclide (e.g. from
+            :func:`openmc.deplete.damage_energy_from_hdf5`) and the group
+            fluxes in the material [particle-cm per source particle]
+        efficiency : float
+            Fraction of the NRT displacements that survive
+        displacement_energies : float or dict, optional
+            Displacement energy [eV] for all elements, or by element symbol
+        rate_units : {'1/s', '1/a'}
+            DPA rate per second or per Julian year
+        by_nuclide : bool
+            Also return the DPA rate of each nuclide
+
+        Returns
+        -------
+        times : numpy.ndarray
+            Array of times in [s]
+        rate : numpy.ndarray
+            DPA rate at each time
+        dpa : numpy.ndarray
+            Accumulated displacements per atom at each time
+        rate_by_nuclide : list of dict
+            Only if by_nuclide is True
+
+        """
+        from .damage import get_dpa
+        return get_dpa(self, mat, parts, efficiency, displacement_energies,
+                       rate_units, by_nuclide)
+
     def get_mass(self,
         mat: Material | str,
         nuc: str,

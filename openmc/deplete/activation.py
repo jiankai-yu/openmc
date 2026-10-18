@@ -102,6 +102,45 @@ def _is_histogram(xs):
     return bool(np.all(np.asarray(xs.interpolation) == 1))
 
 
+def _group_averager(energy, edges, interpolation='linear',
+                    points_per_group=32):
+    """Function averaging values on an energy grid over groups
+
+    The values are weighted with a flux constant per unit lethargy;
+    histogram data (constant from each energy to the next) are averaged
+    exactly, linearly interpolated data on a logarithmic grid of
+    points_per_group points per group.
+    """
+    energy = np.asarray(energy, dtype=float)
+    edges = np.asarray(edges, dtype=float)
+    lo = np.maximum(edges[:-1], 1e-5)
+    hi = edges[1:]
+    if interpolation == 'histogram':
+        # Pieces between the group boundaries and the data energies, each
+        # with a constant value
+        inner = energy[(energy > lo[0]) & (energy < hi[-1])]
+        points = np.union1d(np.concatenate((lo[:1], hi)), inner)
+        left, right = points[:-1], points[1:]
+        weight = np.log(right / left)
+        group = np.searchsorted(hi, left, side='right')
+        index = np.searchsorted(energy, left, side='right') - 1
+        inside = (index >= 0) & (index < len(energy) - 1)
+        index = np.clip(index, 0, None)
+        norm = np.log(hi / lo)
+
+        def average(values):
+            piece = np.where(inside, values[index], 0.0) * weight
+            return np.bincount(group, piece, minlength=len(lo)) / norm
+    else:
+        u = np.linspace(0.0, 1.0, points_per_group)
+        E = np.exp(np.log(lo)[:, None] + np.log(hi / lo)[:, None] * u)
+
+        def average(values):
+            sig = np.interp(E, energy, values, left=0.0, right=0.0)
+            return np.trapezoid(sig, u, axis=1)
+    return average
+
+
 def charged_reaction_name(projectile: str, residual: str) -> str:
     """Name of the channel from a target to a residual nucleus"""
     return f'({PROJECTILE_SYMBOL[projectile]},x){residual}'
@@ -217,9 +256,9 @@ class ChargedActivationData:
 
         channels = []  # (kind, name, xs, yield)
         for mt in mts:
-            # Elastic, sums, fission and gas production are not reactions
-            # with a residual
-            if mt in (1, 2, 3, 18) or 200 < mt < 208 or mt >= 850:
+            # Elastic, sums, fission, and gas production, heating and damage
+            # (MT 201-599) are not reactions with a residual
+            if mt in (1, 2, 3, 18) or 200 < mt < 600 or mt >= 850:
                 continue
             if mt in skip:
                 continue
@@ -310,32 +349,8 @@ class ChargedActivationData:
             Group cross sections [b] of each channel, keyed by channel name
 
         """
-        edges = np.asarray(edges, dtype=float)
-        lo = np.maximum(edges[:-1], 1e-5)
-        hi = edges[1:]
-        if self.interpolation == 'histogram':
-            # Pieces between the group boundaries and the data energies,
-            # each with a constant cross section
-            inner = self.energy[(self.energy > lo[0]) & (self.energy < hi[-1])]
-            points = np.union1d(np.concatenate((lo[:1], hi)), inner)
-            left, right = points[:-1], points[1:]
-            weight = np.log(right / left)
-            group = np.searchsorted(hi, left, side='right')
-            index = np.searchsorted(self.energy, left, side='right') - 1
-            inside = (index >= 0) & (index < len(self.energy) - 1)
-            index = np.clip(index, 0, None)
-            norm = np.log(hi / lo)
-
-            def average(values):
-                piece = np.where(inside, values[index], 0.0) * weight
-                return np.bincount(group, piece, minlength=len(lo)) / norm
-        else:
-            u = np.linspace(0.0, 1.0, points_per_group)
-            E = np.exp(np.log(lo)[:, None] + np.log(hi / lo)[:, None] * u)
-
-            def average(values):
-                sig = np.interp(E, self.energy, values, left=0.0, right=0.0)
-                return np.trapezoid(sig, u, axis=1)
+        average = _group_averager(self.energy, edges, self.interpolation,
+                                  points_per_group)
         out = {}
         for kind, table in (('res', self.residuals), ('gas', self.gases)):
             for name, values in table.items():

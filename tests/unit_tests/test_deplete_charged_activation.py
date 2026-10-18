@@ -66,6 +66,58 @@ def test_group_xs_histogram():
     assert xs[0] == pytest.approx((np.log(2) + 3*np.log(2)) / np.log(4))
 
 
+class _Mat:
+    def __init__(self, densities):
+        self.densities = densities
+
+    def get_nuclide_atom_densities(self):
+        return self.densities
+
+
+class _Step:
+    def __init__(self, time, source_rate, densities):
+        self.time = [time]
+        self.source_rate = source_rate
+        self.volume = {'1': 2.0}
+        self.densities = densities
+
+    def get_material(self, mat_id):
+        return _Mat(self.densities)
+
+
+class _Results(list):
+    def get_times(self, units):
+        return np.array([r.time[0] for r in self])
+
+
+def test_displacement_energy():
+    assert dep.displacement_energy('W184') == 55.0
+    assert dep.displacement_energy('Fe56') == 40.0
+    assert dep.displacement_energy('U238') == 25.0
+    assert dep.displacement_energy('W184', {'W': 90.0}) == 90.0
+    assert dep.displacement_energy('Fe56', 30.0) == 30.0
+
+
+def test_dpa():
+    # W184 with damage energy, He4 without; 10 s at 1e15 /s, then cooling
+    dens = {'W184': 0.06, 'He4': 0.02}
+    results = _Results([_Step(0.0, 1e15, dens), _Step(10.0, 0.0, dens),
+                        _Step(20.0, 0.0, dens)])
+    damage = {'W184': np.array([1000.0, 2000.0])}
+    flux = np.array([1.0, 0.5])            # cm per source particle
+    times, rate, dpa = dep.get_dpa(results, '1', [(damage, flux)])
+    # eta * n * sum(d phi) / (2 Ed) / total atoms
+    expected = 0.8 * 0.06 * 2000.0 / (2 * 55.0) / (0.08 * 1e24 * 2.0)
+    assert rate == pytest.approx([1e15 * expected, 0.0, 0.0])
+    assert dpa == pytest.approx([0.0, 1e16 * expected, 1e16 * expected])
+    _, rate_a, _, by_nuc = dep.get_dpa(results, '1', [(damage, flux)],
+                                       rate_units='1/a', by_nuclide=True)
+    assert rate_a[0] == pytest.approx(rate[0] * 365.25 * 86400)
+    assert by_nuc[0]['W184'] == pytest.approx(rate_a[0])
+    with pytest.raises(ValueError):
+        dep.get_dpa(results, '1', [(damage, np.ones(3))])
+
+
 def test_chain_matrix(data):
     chain = dep.Chain()
     for name, half_life in (('W184', None), ('Re184', 3.3e6), ('He4', None)):

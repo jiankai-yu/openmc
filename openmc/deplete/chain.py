@@ -117,15 +117,16 @@ REACTIONS = {
     '(n,5n2p)': ReactionInfo({200}, ('H1', 'H1')),
 }
 
-# Charged-particle activation channels (see openmc.deplete.activation):
-# '(p,x)Re184' from a target to a residual nucleus, and '(p,gas)He4' for the
-# production of a light nuclide without changing the target
-_CHARGED_RESIDUAL = re.compile(r'^\(([pdtha]),x\)([A-Z][a-z]?\d+(_m\d+)?)$')
-_CHARGED_GAS = re.compile(r'^\(([pdtha]),gas\)(H1|H2|H3|He3|He4)$')
+# Residual-production channels (see openmc.deplete.activation): '(p,x)Re184'
+# from a target to a residual nucleus, and '(p,gas)He4' for the production of
+# a light nuclide without changing the target; also for neutron data with
+# residual production, e.g. '(n,x)W183_m1'
+_CHARGED_RESIDUAL = re.compile(r'^\(([npdtha]),x\)([A-Z][a-z]?\d+(_m\d+)?)$')
+_CHARGED_GAS = re.compile(r'^\(([npdtha]),gas\)(H1|H2|H3|He3|He4)$')
 
 
 def is_charged_reaction(name):
-    """Whether a reaction name is a charged-particle activation channel"""
+    """Whether a reaction name is a residual-production channel"""
     return bool(_CHARGED_RESIDUAL.match(name) or _CHARGED_GAS.match(name))
 
 

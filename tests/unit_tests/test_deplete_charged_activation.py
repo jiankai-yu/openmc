@@ -13,6 +13,8 @@ def test_reaction_names():
     assert dep.gas_reaction_name('alpha', 'He4') == '(a,gas)He4'
     assert is_charged_reaction('(p,x)Re184')
     assert is_charged_reaction('(d,x)Hf178_m2')
+    assert is_charged_reaction('(n,x)W183_m1')
+    assert dep.charged_reaction_name('neutron', 'W183_m1') == '(n,x)W183_m1'
     assert is_charged_reaction('(p,gas)H1')
     assert not is_charged_reaction('(n,2n)')
     assert not is_charged_reaction('(p,gas)Re184')
@@ -38,6 +40,30 @@ def test_group_xs(data):
     # Re183 rises linearly in energy from 10 to 100 MeV
     assert np.all(xs['(p,x)Re183'] > 0.0)
     assert xs['(p,x)Re183'][1] > xs['(p,x)Re183'][0]
+
+
+def test_emitted_particles():
+    from openmc.deplete.activation import _emitted_particles
+    assert _emitted_particles(28) == {'n': 1, 'p': 1}
+    assert _emitted_particles(17) == {'n': 3}
+    assert _emitted_particles(45) == {'n': 1, 'p': 1, 'a': 1}
+    assert _emitted_particles(91) == {'n': 1}
+    assert _emitted_particles(649) == {'p': 1}
+    assert _emitted_particles(102) == {}
+    assert _emitted_particles(5) is None
+
+
+def test_group_xs_histogram():
+    # Group data: 1 b from 1 to 2 MeV, 3 b from 2 to 4 MeV
+    d = dep.ChargedActivationData(
+        'proton', 'W184', [1e6, 2e6, 4e6],
+        residuals={'Re184': np.array([1.0, 3.0, 0.0])}, gases={},
+        interpolation='histogram')
+    xs = d.group_xs([1e5, 1e6, 2e6, 4e6, 8e6])['(p,x)Re184']
+    assert xs == pytest.approx([0.0, 1.0, 3.0, 0.0])
+    # One group over the whole range: lethargy-weighted mean
+    xs = d.group_xs([1e6, 4e6])['(p,x)Re184']
+    assert xs[0] == pytest.approx((np.log(2) + 3*np.log(2)) / np.log(4))
 
 
 def test_chain_matrix(data):

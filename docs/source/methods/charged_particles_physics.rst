@@ -627,6 +627,9 @@ particles (``openmc.deplete.activation``):
   charged-particle evaluation: MF3 cross sections times the MF6 product
   yields; reactions without MF6 products give the residual of their MT
   number. Elastic scattering, sums and gas production MTs are not reactions.
+  Final-state data (MF10) give the production of isomers, e.g. in the TENDL
+  group files distributed with FISPACT-II; these files are also read for
+  neutrons, with channels such as ``(n,x)W183_m1``.
 - :func:`openmc.deplete.add_charged_channels` adds to a depletion chain one
   channel per residual, named e.g. ``(p,x)Re184``, from the target to the
   residual, and one channel per light particle, e.g. ``(p,gas)He4``, which

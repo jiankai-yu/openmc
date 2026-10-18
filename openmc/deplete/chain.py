@@ -117,6 +117,40 @@ REACTIONS = {
     '(n,5n2p)': ReactionInfo({200}, ('H1', 'H1')),
 }
 
+# Charged-particle activation channels (see openmc.deplete.activation):
+# '(p,x)Re184' from a target to a residual nucleus, and '(p,gas)He4' for the
+# production of a light nuclide without changing the target
+_CHARGED_RESIDUAL = re.compile(r'^\(([pdtha]),x\)([A-Z][a-z]?\d+(_m\d+)?)$')
+_CHARGED_GAS = re.compile(r'^\(([pdtha]),gas\)(H1|H2|H3|He3|He4)$')
+
+
+def is_charged_reaction(name):
+    """Whether a reaction name is a charged-particle activation channel"""
+    return bool(_CHARGED_RESIDUAL.match(name) or _CHARGED_GAS.match(name))
+
+
+def reaction_secondaries(name):
+    """Light nuclides produced by a reaction in addition to its target
+
+    Parameters
+    ----------
+    name : str
+        Reaction name, e.g. '(n,a)' or '(p,gas)He4'
+
+    Returns
+    -------
+    tuple of str
+        Names of the light nuclides produced
+
+    """
+    if name in REACTIONS:
+        return REACTIONS[name].secondaries
+    match = _CHARGED_GAS.match(name)
+    if match:
+        return (match.group(2),)
+    return ()
+
+
 __all__ = ["Chain", "REACTIONS"]
 
 
@@ -731,7 +765,7 @@ class Chain:
                     # Determine light nuclide production, e.g., (n,d) should
                     # produce H2
                     if path_rate != 0.0:
-                        light_nucs = REACTIONS[r_type].secondaries
+                        light_nucs = reaction_secondaries(r_type)
                         for light_nuc in light_nucs:
                             k = self.nuclide_dict.get(light_nuc)
                             if k is not None:
@@ -1019,7 +1053,7 @@ class Chain:
         bad_sums = {}
 
         # Secondary products, like alpha particles, should not be modified
-        secondary = REACTIONS[reaction].secondaries
+        secondary = reaction_secondaries(reaction)
 
         # Check for validity before manipulation
 

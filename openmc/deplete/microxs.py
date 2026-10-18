@@ -19,7 +19,7 @@ from openmc import StatePoint
 from openmc.mgxs import GROUP_STRUCTURES
 from openmc.data import REACTION_MT
 import openmc
-from .chain import Chain, REACTIONS, _get_chain
+from .chain import Chain, REACTIONS, _get_chain, is_charged_reaction
 from .coupled_operator import _find_cross_sections, _get_nuclides_with_data
 from ..utility_funcs import h5py_file_or_group
 import openmc.lib
@@ -380,7 +380,8 @@ class MicroXS:
         check_iterable_type('reactions', reactions, str)
         check_type('data', data, np.ndarray, expected_iter_type=float)
         for reaction in reactions:
-            check_value('reactions', reaction, _valid_rxns)
+            if not is_charged_reaction(reaction):
+                check_value('reactions', reaction, _valid_rxns)
 
         self.data = data
         self.nuclides = nuclides

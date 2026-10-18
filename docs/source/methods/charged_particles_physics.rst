@@ -615,6 +615,45 @@ pre-compound and evaporation de-excitation:
 The Geant4 data sets (``G4ENSDFSTATEDATA``, ``G4LEVELGAMMADATA``,
 ``G4INCLDATA``, ...) must be found through their environment variables.
 
+Activation by Charged Particles
++++++++++++++++++++++++++++++++
+
+Depletion with :class:`openmc.deplete.IndependentOperator` can include the
+transmutation by protons, deuterons, tritons, :sup:`3`\ He and alpha
+particles (``openmc.deplete.activation``):
+
+- :class:`openmc.deplete.ChargedActivationData` reads the production cross
+  section of every residual nucleus and light particle from an ENDF-6
+  charged-particle evaluation: MF3 cross sections times the MF6 product
+  yields; reactions without MF6 products give the residual of their MT
+  number. Elastic scattering, sums and gas production MTs are not reactions.
+- :func:`openmc.deplete.add_charged_channels` adds to a depletion chain one
+  channel per residual, named e.g. ``(p,x)Re184``, from the target to the
+  residual, and one channel per light particle, e.g. ``(p,gas)He4``, which
+  leaves the target unchanged and only produces the light nuclide. Residuals
+  without decay data in the chain are added as stable nuclides.
+- :func:`openmc.deplete.charged_microxs` averages the channels over the
+  groups of a tallied charged-particle flux (flat per unit lethargy within a
+  group), and :func:`openmc.deplete.combine_microxs` places these groups after
+  the neutron groups, so that the reaction rates
+  :math:`\sum_g \sigma_g \phi_g` of the operator include all particles.
+
+The fluxes are cell track-length tallies per source particle, and
+``normalization_mode='source-rate'`` scales them with the beam current.
+
+.. code-block:: python
+
+    chain = openmc.deplete.Chain.from_xml('chain_endfb80.xml')
+    data = [openmc.deplete.ChargedActivationData.from_endf(f)
+            for f in proton_endf_files]
+    openmc.deplete.add_charged_channels(chain, data)
+    micro_p = openmc.deplete.charged_microxs(data, proton_edges)
+    micro, flux = openmc.deplete.combine_microxs(
+        [(micro_n, [neutron_flux.sum()]), (micro_p, proton_flux)])
+    op = openmc.deplete.IndependentOperator(
+        [target], [flux], [micro], chain_file=chain,
+        normalization_mode='source-rate')
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

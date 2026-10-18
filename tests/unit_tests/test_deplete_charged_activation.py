@@ -118,6 +118,37 @@ def test_dpa():
         dep.get_dpa(results, '1', [(damage, np.ones(3))])
 
 
+def test_coulomb_displacement():
+    E = np.array([1e6, 1e7, 1e8])
+    sp = dep.coulomb_displacement_xs('proton', 'W184', E)
+    assert np.all(sp > 0.0)
+    assert sp[0] > sp[1] > sp[2]               # ~1/E
+    # Same velocity: sigma ~ Z1^2 / beta^2, plus more energetic recoils of
+    # the heavier alpha (T_max ~ m1^2 v^2)
+    sa = dep.coulomb_displacement_xs('alpha', 'W184', E * 3.9726)
+    assert np.all((sa / sp > 4.0) & (sa / sp < 6.0))
+    # Higher displacement energy, fewer displacements
+    s90 = dep.coulomb_displacement_xs('proton', 'W184', E,
+                                      displacement_energies=90.0)
+    assert np.all(s90 < sp)
+    # Below the threshold of the recoil energy: none
+    assert dep.coulomb_displacement_xs('proton', 'W184', [100.0])[0] == 0.0
+    # Group damage energy reproduces sigma_d in get_dpa form
+    edges = [9.9e6, 1.01e7]
+    d = dep.coulomb_damage_xs('proton', ['W184'], edges)['W184']
+    assert d[0] * 0.8 / (2 * 55.0) == pytest.approx(sp[1], rel=0.01)
+
+
+def test_robinson_partition():
+    from openmc.deplete.damage import _robinson
+    T = np.array([1e2, 1e4, 1e6])
+    own = _robinson(T, 74, 183.84)
+    assert np.allclose(own, _robinson(T, 74, 183.84, 74, 183.84))
+    assert np.all(own < T) and np.all(np.diff(own / T) < 0)
+    # Lighter recoil in W: larger electronic losses at the same energy
+    assert _robinson(1e6, 2, 4.0, 74, 183.84) < own[2]
+
+
 def test_chain_matrix(data):
     chain = dep.Chain()
     for name, half_life in (('W184', None), ('Re184', 3.3e6), ('He4', None)):

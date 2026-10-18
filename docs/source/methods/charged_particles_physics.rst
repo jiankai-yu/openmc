@@ -679,6 +679,25 @@ and :math:`E_d` the displacement energies of FISPACT-II
 rate is given per second or per year; the accumulated DPA integrates it over
 the depletion steps with their source rates.
 
+Light ions displace atoms mainly by Coulomb scattering on the nuclei.
+:func:`openmc.deplete.coulomb_damage_xs` integrates the screened Coulomb
+cross section (Lindhard scattering function with the Thomas-Fermi fit,
+relativistic kinematics and maximum recoil energy),
+
+.. math::
+
+    \frac{d\sigma}{dT} = \frac{2\pi (Z_1 Z_2 e^2)^2}{M_2 c^2 \beta^2 T^2}
+    \, 2 t^{1/2} f(t^{1/2}), \quad
+    t = \frac{a^2 M_2 c^2 \beta^2 T}{8 (Z_1 Z_2 e^2)^2},
+
+with the Robinson damage energy of the recoil and the NRT displacement
+function, including one displacement between :math:`E_d` and
+:math:`2E_d/\eta`. The heavy recoils of their nuclear reactions are added
+with :func:`openmc.deplete.recoil_damage_from_endf` from the residual energy
+distributions of the evaluations (MF6). Both return equivalent damage energy
+cross sections that combine with the fluxes of each ion in
+:func:`openmc.deplete.get_dpa` or :func:`openmc.deplete.dpa_per_source`.
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

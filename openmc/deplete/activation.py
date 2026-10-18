@@ -134,6 +134,9 @@ def _group_averager(energy, edges, interpolation='linear',
     else:
         u = np.linspace(0.0, 1.0, points_per_group)
         E = np.exp(np.log(lo)[:, None] + np.log(hi / lo)[:, None] * u)
+        # Rounding must not move the end points out of the group (and out
+        # of the data, where the values are zero)
+        E = np.clip(E, lo[:, None], hi[:, None])
 
         def average(values):
             sig = np.interp(E, energy, values, left=0.0, right=0.0)

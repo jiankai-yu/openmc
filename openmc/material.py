@@ -47,6 +47,21 @@ _BECQUEREL_PER_CURIE = 3.7e10
 # results in a warning from Material.get_photon_contact_dose_rate()
 _MIN_ATTENUATION_MASS_FRACTION = 1e-6
 
+# Dry air (NIST): density [g/cm3] and mass fractions of the elements
+_AIR_DENSITY = 1.20479e-3
+_AIR_MASS_FRACTIONS = {6: 0.000124, 7: 0.755268, 8: 0.231781, 18: 0.012827}
+
+
+@cache
+def _air_attenuation() -> Tabulated1D:
+    """Linear photon attenuation coefficient of dry air [cm^-1] vs [eV]"""
+    coeffs = [(w, openmc.data.mass_attenuation_coefficient(Z))
+              for Z, w in _AIR_MASS_FRACTIONS.items()]
+    energy = reduce(np.union1d, [mu.x for _, mu in coeffs])
+    values = _AIR_DENSITY * sum(w * mu(energy) for w, mu in coeffs)
+    return Tabulated1D(energy, values, breakpoints=[len(energy)],
+                       interpolation=[5])
+
 _MATERIAL_LIBRARIES = {
     'pnnl_v2': 'material_libraries/pnnl_v2.json',
 }
@@ -526,10 +541,62 @@ class Material(IDManagerMixin):
         """Compute the photon contact dose rate (CDR) produced by radioactive decay
         of the material.
 
-        The contact dose rate is calculated from decay photon energy spectra for
-        each nuclide in the material, combined with photon mass attenuation data
-        for the material and the appropriate response function for the dose quantity.
-        A slab-geometry approximation and a photon build-up factor are used.
+        Same as :meth:`get_photon_dose_rate` with ``geometry='slab'``.
+
+        Parameters
+        ----------
+        dose_quantity : {'absorbed-air', 'effective'}, optional
+            Dose quantity, see :meth:`get_photon_dose_rate`
+        build_up : float, optional
+            Photon build-up factor. The default value is 2.0 as suggested in
+            the FISPACT-II manual.
+        by_nuclide : bool, optional
+            Return the dose rate of each nuclide
+
+        Returns
+        -------
+        cdr : float or dict[str, float]
+            Contact Dose Rate due to decay photons.
+            'absorbed-air': returns the absorbed dose in air [Gy/hr].
+            'effective': returns the effective dose [Sv/hr].
+        """
+        return self.get_photon_dose_rate(
+            'slab', dose_quantity=dose_quantity, build_up=build_up,
+            by_nuclide=by_nuclide)
+
+    def get_photon_dose_rate(
+        self,
+        geometry: str = 'slab',
+        distance: float = 30.0,
+        mass: float = 1.0,
+        dose_quantity: str = "absorbed-air",
+        build_up: float = 2.0,
+        by_nuclide: bool = False
+    ) -> float | dict[str, float]:
+        """Compute the photon dose rate produced by radioactive decay of the
+        material, in contact with a semi-infinite slab of the material or at a
+        distance from a point source.
+
+        .. versionadded:: 0.16.1
+
+        Point source:
+            A point source of a given mass of the material in air at a given
+            distance (30 cm and 1 g by default), as the DOSE 2 option of
+            FISPACT-II (manual UKAEA-R(11)11, Eq. (62)), without build-up:
+
+                m / (rho_material 4 pi r^2) * exp(-mu_air(E) r) * R(E) * S(E)
+
+            with R(E) = mu_en_air(E) * E for the absorbed dose in air and
+            R(E) = h_e(E) for the effective dose, and the number of atoms of
+            the source m / rho_material per unit volume.
+
+        Contact (slab):
+
+            The contact dose rate is calculated from decay photon energy
+            spectra for each nuclide in the material, combined with photon mass
+            attenuation data for the material and the appropriate response
+            function for the dose quantity. A slab-geometry approximation and a
+            photon build-up factor are used.
 
         Absorbed-air dose:
             The approach follows the FISPACT-II manual (UKAEA-CCFE-RE(21)02 - May 2021).
@@ -555,12 +622,20 @@ class Material(IDManagerMixin):
 
         Parameters
         ----------
+        geometry : {'slab', 'point'}, optional
+            'slab': contact with a semi-infinite slab of the material (default);
+            'point': point source of the given mass at the given distance
+        distance : float, optional
+            Distance from the point source [cm]. Default is 30 cm.
+        mass : float, optional
+            Mass of the point source [g]. Default is 1 g, as FISPACT-II; use
+            e.g. :meth:`get_mass` for a whole component.
         dose_quantity : {'absorbed-air', 'effective'}, optional
             Specifies the dose quantity to be calculated.
             The only supported options are 'absorbed-air' which implements the methodology
             from FISPACT-II, and 'effective' which uses ICRP-116 effective dose coefficients.
         build_up : float, optional. The default value is 2.0 as suggested in the FISPACT-II
-            manual.
+            manual. Used for the slab only.
         by_nuclide : bool, optional
             Specifies if the cdr should be returned for the material as a
             whole or per nuclide. Default is False.
@@ -577,12 +652,17 @@ class Material(IDManagerMixin):
 
         Returns
         -------
-        cdr : float or dict[str, float]
-            Contact Dose Rate due to decay photons.
+        float or dict[str, float]
+            Dose rate due to decay photons.
             'absorbed-air': returns the absorbed dose in air [Gy/hr].
             'effective': returns the effective dose [Sv/hr].
         """
 
+        cv.check_value("geometry", geometry, {'slab', 'point'})
+        cv.check_type("distance", distance, Real)
+        cv.check_greater_than("distance", distance, 0.0)
+        cv.check_type("mass", mass, Real)
+        cv.check_greater_than("mass", mass, 0.0)
         cv.check_type("by_nuclide", by_nuclide, bool)
         cv.check_type("dose_quantity", dose_quantity, str)
         cv.check_value("dose_quantity", dose_quantity, {'absorbed-air', 'effective'})
@@ -650,7 +730,14 @@ class Material(IDManagerMixin):
         # CDR computation
         cdr = {}
 
-        geometry_factor_slab = 0.5
+        if geometry == 'slab':
+            geometry_factor = 0.5 * build_up
+        else:
+            # Point source in air: 1/(4 pi r^2) and attenuation in air;
+            # the atoms of the source per unit volume are m / rho_material
+            geometry_factor = 1.0
+            mu_air = _air_attenuation()
+            point_factor = mass / total_rho / (4.0 * np.pi * distance**2)
 
         # ancillary conversion factors for clarity
         seconds_per_hour = 3600.0
@@ -662,7 +749,7 @@ class Material(IDManagerMixin):
             response_f = mass_energy_absorption_coefficient("air", data_source="nist126")
 
             # Factor to convert [eV cm²/(b g s)] to [Gy/h]
-            multiplier = (build_up * geometry_factor_slab * seconds_per_hour
+            multiplier = (geometry_factor * seconds_per_hour
                           * grams_per_kg * 1e24 * JOULE_PER_EV)
 
         elif dose_quantity == 'effective':
@@ -673,7 +760,7 @@ class Material(IDManagerMixin):
                 len(response_f_x)], interpolation=[5])
 
             # Convert [pSv cm²/(b-s)] to [Sv/h]
-            multiplier = (build_up * geometry_factor_slab * seconds_per_hour
+            multiplier = (geometry_factor * seconds_per_hour
                           * sv_per_psv * 1e24)
 
         for nuc, nuc_atoms_per_bcm in self.get_nuclide_atom_densities().items():
@@ -717,13 +804,18 @@ class Material(IDManagerMixin):
                 p_vals = p_vals[np.searchsorted(e_vals, e_union, side='right') - 1]
                 e_vals = e_union
 
-            mu_vals = mu_material(e_vals)
+            if geometry == 'slab':
+                # Self-shielded slab: 1 / µ_material(E)
+                transport = 1.0 / mu_material(e_vals)
+            else:
+                # Point source: attenuation in air over the distance
+                transport = point_factor * np.exp(-mu_air(e_vals) * distance)
             if dose_quantity == 'absorbed-air':
-                # Compute (µ_en_air(E) / µ_material(E)) * E * S(E)
-                integrand = (response_f(e_vals) / mu_vals) * p_vals * e_vals
+                # Compute µ_en_air(E) * E * S(E) * transport
+                integrand = response_f(e_vals) * transport * p_vals * e_vals
             elif dose_quantity == 'effective':
-                # Compute (h_e(E) / µ_material(E)) * S(E)
-                integrand = (response_f(e_vals) / mu_vals) * p_vals
+                # Compute h_e(E) * S(E) * transport
+                integrand = response_f(e_vals) * transport * p_vals
 
             if isinstance(photon_source_per_atom, Discrete):
                 cdr_nuc = np.sum(integrand)

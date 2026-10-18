@@ -925,6 +925,46 @@ def test_get_photon_contact_dose_rate():
         m_i135.get_photon_contact_dose_rate('absorbed-air', build_up=-1.0)
 
 
+def test_get_photon_dose_rate_point():
+    openmc.config['chain_file'] = Path(__file__).parents[1] / 'chain_simple.xml'
+
+    m = openmc.Material()
+    m.add_nuclide('I135', 1.0)
+    m.set_density('atom/b-cm', 1.0)
+
+    # Slab geometry is the contact dose rate
+    assert m.get_photon_dose_rate('slab') == pytest.approx(
+        m.get_photon_contact_dose_rate())
+
+    # Point source of 1 g at 30 cm: sum over the lines of
+    # mu_en/rho(E) E S(E) / (4 pi r^2), times the atoms in 1 g
+    d30 = m.get_photon_dose_rate('point', distance=30.0, mass=1.0)
+    src = openmc.data.decay_photon_energy('I135')
+    mu_en = openmc.data.mass_energy_absorption_coefficient(
+        'air', data_source='nist126')
+    atoms = 1e24 / m.get_mass_density()
+    ref = (np.sum(mu_en(src.x) * src.x * src.p) * atoms
+           / (4 * np.pi * 30.0**2) * openmc.data.JOULE_PER_EV * 1e3 * 3600)
+    # Without the attenuation in air (less than 1% over 30 cm)
+    assert d30 == pytest.approx(ref, rel=1e-2)
+    assert d30 < ref
+
+    # 1/r^2 and attenuation in air; linear in the mass
+    d60 = m.get_photon_dose_rate('point', distance=60.0, mass=1.0)
+    assert 0.24 < d60 / d30 < 0.25
+    assert m.get_photon_dose_rate('point', mass=5.0) == pytest.approx(5 * d30)
+    by_nuc = m.get_photon_dose_rate('point', by_nuclide=True)
+    assert sum(by_nuc.values()) == pytest.approx(d30)
+    assert m.get_photon_dose_rate('point', dose_quantity='effective') > 0.0
+
+    with pytest.raises(ValueError):
+        m.get_photon_dose_rate('sphere')
+    with pytest.raises(ValueError):
+        m.get_photon_dose_rate('point', distance=0.0)
+    with pytest.raises(ValueError):
+        m.get_photon_dose_rate('point', mass=-1.0)
+
+
 def test_get_photon_contact_dose_rate_missing_attenuation():
     # Set chain file for testing
     openmc.config['chain_file'] = Path(__file__).parents[1] / 'chain_simple.xml'

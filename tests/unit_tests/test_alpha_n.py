@@ -120,6 +120,57 @@ def test_library_hdf5_roundtrip(run_in_tmpdir):
         pytest.approx(alpha_n_yield({'Be9': 1.0}, 5e6, library=lib)[0])
 
 
+def _chain_and_library(lam=2.5e-10):
+    from openmc.deplete import Chain, Nuclide
+    pu = Nuclide('Pu238')
+    pu.half_life = np.log(2.0) / lam
+    pu.add_decay_mode('alpha', 'U234', 1.0)
+    pu.sources = {'alpha': openmc.stats.Discrete([5.0e6], [lam])}
+    chain = Chain()
+    for nuc in (pu, Nuclide('U234'), Nuclide('Be9')):
+        chain.add_nuclide(nuc)
+    chain.export_to_xml('chain.xml')
+    lib = make_library()
+    lib.stopping['C'] = (np.array([0.0, E_MAX]), np.array([3e-14, 3e-14]))
+    return lib
+
+
+def test_interface(run_in_tmpdir):
+    lam = 2.5e-10
+    lib = _chain_and_library(lam)
+    src = openmc.Material()
+    src.add_nuclide('Pu238', 0.05)
+    be = openmc.Material()
+    be.add_nuclide('Be9', 0.12)
+    with openmc.config.patch('chain_file', 'chain.xml'):
+        res = openmc.data.alpha_n_interface(src, be, library=lib, step=20e3)
+        # S/4 alphas per unit range: Y = S sigma E0^2 / (8 eps_C S_A)
+        S = 0.05e24 * lam
+        S_A = 0.05e24 * S_O
+        E0 = 5.0e6
+        assert res.alpha_current == pytest.approx(S / 4 * E0 / S_A, rel=1e-9)
+        expected = S * 0.1e-24 * E0**2 / (8 * S_BE * S_A)
+        assert res.neutron_yield == pytest.approx(expected, rel=1e-6)
+        assert res.distribution().integral() == pytest.approx(expected)
+
+        # A layer of the target material adds up to the same total
+        layered = openmc.data.alpha_n_interface(
+            src, be, layers=[(be, 2e-4)], library=lib, step=20e3)
+        assert layered.neutron_yield == pytest.approx(expected, rel=1e-4)
+        assert layered.layers[0].sum() > 0.0
+        # A layer thicker than the range stops everything
+        carbon = openmc.Material()
+        carbon.add_element('C', 0.1)
+        thick = openmc.data.alpha_n_interface(
+            src, be, layers=[(carbon, 1.0)], library=lib)
+        assert thick.neutron_yield == 0.0
+        # A thin inert layer removes alpha energy: fewer neutrons
+        thin = openmc.data.alpha_n_interface(
+            src, be, layers=[(carbon, 5e-4)], library=lib, step=20e3)
+        assert 0.0 < thin.neutron_yield < expected
+        assert thin.layers[0].sum() == 0.0
+
+
 def test_material_source(run_in_tmpdir):
     from openmc.deplete import Chain, Nuclide
     lam = 2.5e-10

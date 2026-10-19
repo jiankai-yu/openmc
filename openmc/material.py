@@ -121,19 +121,6 @@ def _read_material_library(library, path):
     return data
 
 
-def _discrete_components(dist):
-    """Discrete parts of a distribution with their weights"""
-    if isinstance(dist, Discrete):
-        return [(dist, 1.0)]
-    if isinstance(dist, Mixture):
-        out = []
-        for p, d in zip(dist.probability, dist.distribution):
-            out += [(dd, w * p) for dd, w in _discrete_components(d)]
-        return out
-    warnings.warn(f'Ignoring a non-discrete alpha spectrum ({type(dist)}).')
-    return []
-
-
 class Material(IDManagerMixin):
     """A material composed of a collection of nuclides/elements.
 
@@ -533,7 +520,8 @@ class Material(IDManagerMixin):
         elif units == 'n/s/kg':
             multiplier = 1000.0 / self.get_mass_density()
 
-        from openmc.data.alpha_n import (AlphaNLibrary, _sf_rate, _watt_bins,
+        from openmc.data.alpha_n import (AlphaNLibrary, _alpha_lines,
+                                         _sf_rate, _watt_bins,
                                          get_alpha_n_library)
         if not isinstance(library, AlphaNLibrary):
             library = get_alpha_n_library(library)
@@ -566,21 +554,12 @@ class Material(IDManagerMixin):
             return densities[nuc] > 0.0
 
         # Alpha emission lines [alphas/s/cm3]
-        energies, rates = [], []
-        for nuc in densities:
-            if not emits(nuc):
-                continue
-            dist = openmc.data.decay_alpha_energy(nuc)
-            if dist is None:
-                continue
-            for d, w in _discrete_components(dist):
-                energies.append(d.x)
-                rates.append(1e24 * densities[nuc] * w * d.p)
+        energies, rates = _alpha_lines(densities, emits)
         spectrum = np.zeros(len(bins) - 1)
-        if energies:
+        if len(energies):
             _, spectrum = openmc.data.alpha_n_yield(
-                densities, np.concatenate(energies), np.concatenate(rates),
-                library=library, energy_bins=bins, step=step)
+                densities, energies, rates, library=library,
+                energy_bins=bins, step=step)
 
         if spontaneous_fission:
             for nuc in densities:

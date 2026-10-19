@@ -324,3 +324,19 @@ For the material compositions of a depletion calculation, use the materials
 returned by :meth:`openmc.deplete.StepResult.get_material`. The function
 :func:`openmc.data.alpha_n_yield` gives the yield and spectrum of alpha beams
 on thick targets (neutrons per alpha).
+
+When the alpha emitters and the light nuclides are in separate regions, e.g.
+an actinide deposit on a beryllium or fluoride surface, or a coated source,
+:func:`openmc.data.alpha_n_interface` gives the neutrons produced per unit
+area of a planar interface: the alpha particles leaving the source half
+space cross optional intermediate layers and stop in the target. The neutron
+production of each layer and of the target is returned separately::
+
+    result = openmc.data.alpha_n_interface(
+        pu238_metal, beryllium, layers=[(carbon, 1e-4), (aluminium, 1e-4)])
+    print(result.neutron_yield)            # [n/s/cm2]
+    energy = result.distribution()         # openmc.stats.Tabular
+
+Note that the yields depend strongly on minor isotopes (e.g. O17 and O18 in
+oxides); :meth:`~openmc.Material.add_element` only adds the isotopes present
+in the cross section library, so add such isotopes explicitly if needed.

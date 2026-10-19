@@ -25,6 +25,7 @@ and product yields.
     FissionProductYields
     AlphaNTarget
     AlphaNLibrary
+    AlphaNInterfaceResult
     WindowedMultipole
     ProbabilityTables
 
@@ -70,6 +71,7 @@ Core Functions
     decay_photon_energy
     decay_alpha_energy
     alpha_n_yield
+    alpha_n_interface
     get_alpha_n_library
     dose_coefficients
     gnds_name

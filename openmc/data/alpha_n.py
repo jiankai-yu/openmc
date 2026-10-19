@@ -38,8 +38,9 @@ from .data import (ATOMIC_NUMBER, ATOMIC_SYMBOL, NEUTRON_MASS, atomic_mass,
                    atomic_weight, gnds_name, zam)
 from .endf import Evaluation, get_head_record, get_tab1_record
 
-__all__ = ['AlphaNTarget', 'AlphaNLibrary', 'alpha_n_yield',
-           'decay_alpha_energy', 'get_alpha_n_library']
+__all__ = ['AlphaNTarget', 'AlphaNLibrary', 'AlphaNInterfaceResult',
+           'alpha_n_yield', 'alpha_n_interface', 'decay_alpha_energy',
+           'get_alpha_n_library']
 
 _ALPHA_MASS = 4.00260325413   # [u], atomic mass of He4 as in ALPHANSO
 _NEUTRON_MASS = NEUTRON_MASS  # [u]
@@ -779,6 +780,87 @@ def _continuum_matrix(dist, energies, lo, hi):
     return out
 
 
+
+class _Medium:
+    """Slowing down of alpha particles in a material on a common energy
+    grid: stopping, range and cumulative thick-target neutron spectra.
+
+    Parameters
+    ----------
+    densities : dict of str to float
+        Atom densities [atom/b-cm] (or fractions when only the per-atom
+        quantities are used)
+    library : AlphaNLibrary
+    grid : numpy.ndarray
+        Alpha energy grid [eV] starting at 0, uniformly spaced
+    bins : numpy.ndarray
+        Neutron energy bin edges [eV]
+    neutrons : bool
+        Whether to tabulate the neutron spectra
+
+    """
+
+    def __init__(self, densities, library, grid, bins, neutrons=True):
+        total = sum(densities.values())
+        if total <= 0.0:
+            raise ValueError('The composition has no atoms.')
+        self.atoms = 1e24 * total             # [atom/cm3] for densities
+        fractions = {n: x / total for n, x in densities.items() if x > 0.0}
+        self.grid = grid
+        self.step = grid[1] - grid[0]
+        mid = 0.5 * (grid[:-1] + grid[1:])
+        self.eps = sum(f * library.stopping_power(n, mid)
+                       for n, f in fractions.items())
+        if np.any(self.eps <= 0.0):
+            raise DataError('The stopping power of the material is not '
+                            'positive.')
+        # Range per atom density [cm * atom/cm3] at the grid points
+        self.range = np.concatenate([[0.0], np.cumsum(self.step / self.eps)])
+        self.per_step = self.cum = None
+        if neutrons:
+            per_step = np.zeros((len(mid), len(bins) - 1))
+            for nuc, f in fractions.items():
+                if nuc in library.targets:
+                    per_step += _step_spectra(library.targets[nuc], f, grid,
+                                              self.eps, bins)
+            self.per_step = per_step
+            self.cum = np.vstack([np.zeros(len(bins) - 1),
+                                  np.cumsum(per_step, axis=0)])
+
+    def _index(self, energy):
+        x = np.clip(energy / self.step, 0.0, len(self.eps))
+        k = np.minimum(np.floor(x).astype(int), len(self.eps) - 1)
+        return k, x - k
+
+    def spectrum(self, energy):
+        """Thick-target neutron spectra of alphas of the given energies
+        (neutrons per alpha in each bin); shape (len(energy), n_bins)"""
+        k, frac = self._index(np.asarray(energy, dtype=float))
+        return self.cum[k] + frac[:, None] * self.per_step[k]
+
+    def residual_energy(self, energy, thickness):
+        """Energy after a path [cm] in the material (0 if stopped)"""
+        k, frac = self._index(np.asarray(energy, dtype=float))
+        r = self.range[k] + frac * (self.range[k + 1] - self.range[k])
+        r = r - thickness * self.atoms
+        e = np.interp(r, self.range, self.grid)
+        return np.where(r > 0.0, e, 0.0)
+
+
+def _check_inputs(library, energy_bins, step):
+    if not isinstance(library, AlphaNLibrary):
+        library = get_alpha_n_library(library)
+    if energy_bins is None:
+        energy_bins = np.linspace(0.0, 20.0e6, 201)
+    cv.check_greater_than('step', step, 0.0)
+    return library, np.asarray(energy_bins, dtype=float)
+
+
+def _grid(e_top, step):
+    n_steps = max(int(ceil(e_top / step)), 10)
+    return np.linspace(0.0, e_top, n_steps + 1)
+
+
 def alpha_n_yield(composition, alpha_energies, alpha_intensities=None,
                   library=None, energy_bins=None, step=5.0e3):
     """Thick-target (alpha,n) neutron yield and spectrum.
@@ -808,53 +890,227 @@ def alpha_n_yield(composition, alpha_energies, alpha_intensities=None,
         Neutrons in each energy bin
 
     """
-    if not isinstance(library, AlphaNLibrary):
-        library = get_alpha_n_library(library)
+    library, bins = _check_inputs(library, energy_bins, step)
     energies = np.atleast_1d(np.asarray(alpha_energies, dtype=float))
     if alpha_intensities is None:
         intensities = np.ones_like(energies)
     else:
         intensities = np.atleast_1d(np.asarray(alpha_intensities,
                                                dtype=float))
-    if energy_bins is None:
-        energy_bins = np.linspace(0.0, 20.0e6, 201)
-    bins = np.asarray(energy_bins, dtype=float)
-    cv.check_greater_than('step', step, 0.0)
     keep = (energies > 0.0) & (intensities != 0.0)
     energies, intensities = energies[keep], intensities[keep]
-    spectrum = np.zeros(len(bins) - 1)
     if len(energies) == 0:
-        return 0.0, spectrum
+        return 0.0, np.zeros(len(bins) - 1)
 
-    total = sum(composition.values())
-    if total <= 0.0:
-        raise ValueError('The composition has no atoms.')
-    fractions = {n: x / total for n, x in composition.items() if x > 0.0}
-
-    # Common slowing-down grid from 0 to the highest alpha energy
-    e_top = energies.max()
-    n_steps = max(int(ceil(e_top / step)), 10)
-    grid = np.linspace(0.0, e_top, n_steps + 1)
-    mid = 0.5 * (grid[:-1] + grid[1:])
-    eps = sum(f * library.stopping_power(n, mid)
-              for n, f in fractions.items())
-    if np.any(eps <= 0.0):
-        raise DataError('The stopping power of the material is not positive.')
-
-    per_step = np.zeros((n_steps, len(bins) - 1))
-    for nuc, f in fractions.items():
-        if nuc in library.targets:
-            per_step += _step_spectra(library.targets[nuc], f, grid, eps,
-                                      bins)
-
-    # An alpha of energy E produces the neutrons of all steps below E: sum
-    # the steps cumulatively and add the fraction of the partial step
-    cum = np.vstack([np.zeros(len(bins) - 1), np.cumsum(per_step, axis=0)])
-    x = energies / e_top * n_steps
-    k = np.minimum(np.floor(x).astype(int), n_steps - 1)
-    frac = x - k
-    spectrum = intensities @ (cum[k] + frac[:, None] * per_step[k])
+    # An alpha of energy E produces the neutrons of all slowing-down steps
+    # below E
+    medium = _Medium(composition, library, _grid(energies.max(), step), bins)
+    spectrum = intensities @ medium.spectrum(energies)
     return float(spectrum.sum()), spectrum
+
+
+def _alpha_lines(densities, emits=None):
+    """Alpha emission lines of a composition: energies [eV] and rates
+    [alpha/s/cm3] for atom densities in [atom/b-cm]"""
+    energies, rates = [], []
+    for nuc, n in densities.items():
+        if n <= 0.0 or (emits is not None and not emits(nuc)):
+            continue
+        dist = decay_alpha_energy(nuc)
+        if dist is None:
+            continue
+        for d, w in _discrete_components(dist):
+            energies.append(np.asarray(d.x, dtype=float))
+            rates.append(1e24 * n * w * np.asarray(d.p, dtype=float))
+    if not energies:
+        return np.zeros(0), np.zeros(0)
+    return np.concatenate(energies), np.concatenate(rates)
+
+
+def _discrete_components(dist):
+    """Discrete parts of a distribution with their weights"""
+    if isinstance(dist, openmc.stats.Discrete):
+        return [(dist, 1.0)]
+    if isinstance(dist, openmc.stats.Mixture):
+        out = []
+        for p, d in zip(dist.probability, dist.distribution):
+            out += [(dd, w * p) for dd, w in _discrete_components(d)]
+        return out
+    warn(f'Ignoring a non-discrete alpha spectrum ({type(dist)}).')
+    return []
+
+
+class AlphaNInterfaceResult:
+    """(alpha,n) neutrons produced by the alpha particles crossing the
+    interface of a source region, per unit area of the interface.
+
+    Attributes
+    ----------
+    energy_bins : numpy.ndarray
+        Neutron energy bin edges [eV]
+    alpha_current : float
+        Alpha particles entering the first layer (or the target) [1/s/cm2]
+    layers : list of numpy.ndarray
+        Neutrons produced in each intermediate layer [n/s/cm2 per bin]
+    target : numpy.ndarray
+        Neutrons produced in the target [n/s/cm2 per bin]
+    spectrum : numpy.ndarray
+        Total of all regions [n/s/cm2 per bin]
+    neutron_yield : float
+        Total neutron production [n/s/cm2]
+
+    """
+
+    def __init__(self, energy_bins, alpha_current, layers, target):
+        self.energy_bins = energy_bins
+        self.alpha_current = alpha_current
+        self.layers = layers
+        self.target = target
+
+    @property
+    def spectrum(self):
+        return self.target + sum(self.layers, np.zeros_like(self.target))
+
+    @property
+    def neutron_yield(self):
+        return float(self.spectrum.sum())
+
+    def __repr__(self):
+        parts = ', '.join(f'{x.sum():.4e}' for x in self.layers)
+        return (f'<AlphaNInterfaceResult: {self.neutron_yield:.4e} n/s/cm2 '
+                f'(layers [{parts}], target {self.target.sum():.4e})>')
+
+    def distribution(self, region='total'):
+        """Neutron energy distribution of a region.
+
+        Parameters
+        ----------
+        region : 'total', 'target' or int
+            Region; an integer selects an intermediate layer
+
+        Returns
+        -------
+        openmc.stats.Tabular
+            Histogram whose integral is the yield [n/s/cm2]
+
+        """
+        if region == 'total':
+            s = self.spectrum
+        elif region == 'target':
+            s = self.target
+        else:
+            s = self.layers[region]
+        return openmc.stats.Tabular(
+            self.energy_bins, np.append(s / np.diff(self.energy_bins), 0.0),
+            interpolation='histogram')
+
+
+def alpha_n_interface(source, target, layers=(), library=None,
+                      energy_bins=None, n_angles=64, step=5.0e3,
+                      exclude_nuclides=None, include_nuclides=None):
+    """(alpha,n) neutrons produced next to an alpha-emitting region.
+
+    The source occupies a half space and emits alpha particles uniformly
+    and isotropically (decay alpha spectra of the depletion chain). The
+    alpha particles that leave it cross the intermediate layers (planar,
+    of given thicknesses) and stop in the target, which is also a half
+    space; the neutrons produced in the layers and in the target are
+    returned per unit area of the interface. Neutrons produced inside the
+    source are not included (see :meth:`openmc.Material.get_alpha_n_source`).
+
+    The alpha particles reaching the interface with a residual range r in
+    the source and direction cosine mu are distributed as (S/2) mu dmu dr,
+    with S the emission rate per volume (S/4 in total per unit range, as in
+    SOURCES-4C). They travel in straight lines with continuous slowing
+    down; in a layer of thickness t the path is t/mu and the neutrons
+    produced are the difference of the thick-target spectra of the layer at
+    the entry and exit energies.
+
+    Parameters
+    ----------
+    source : openmc.Material
+        Alpha-emitting material
+    target : openmc.Material
+        Material in which the alpha particles stop
+    layers : Iterable of tuple of openmc.Material and float
+        Intermediate layers as (material, thickness [cm]), from the source
+        to the target
+    library : AlphaNLibrary or path-like, optional
+        (alpha,n) data; defaults to ``openmc.config['alpha_n_library']``
+    energy_bins : Iterable of float, optional
+        Neutron energy bin edges [eV]; default 0 to 20 MeV in 0.1 MeV bins
+    n_angles : int
+        Number of Gauss-Legendre points of the direction cosine (used with
+        intermediate layers)
+    step : float
+        Width of the slowing-down steps [eV]
+    exclude_nuclides, include_nuclides : list of str, optional
+        Alpha emitters of the source to exclude or to use exclusively
+
+    Returns
+    -------
+    AlphaNInterfaceResult
+
+    """
+    library, bins = _check_inputs(library, energy_bins, step)
+    if exclude_nuclides is not None and include_nuclides is not None:
+        raise ValueError("Cannot specify both exclude_nuclides and "
+                         "include_nuclides")
+    layers = [(m, float(t)) for m, t in layers]
+    for _, t in layers:
+        cv.check_greater_than('layer thickness', t, 0.0, equality=True)
+
+    def emits(nuc):
+        if exclude_nuclides is not None and nuc in exclude_nuclides:
+            return False
+        return include_nuclides is None or nuc in include_nuclides
+
+    src = source.get_nuclide_atom_densities()
+    e_alpha, rates = _alpha_lines(src, emits)
+    nb = len(bins) - 1
+    if len(e_alpha) == 0:
+        return AlphaNInterfaceResult(bins, 0.0, [np.zeros(nb)] * len(layers),
+                                     np.zeros(nb))
+    grid = _grid(e_alpha.max(), step)
+    medium_a = _Medium(src, library, grid, bins, neutrons=False)
+    media = [_Medium(m.get_nuclide_atom_densities(), library, grid, bins)
+             for m, _ in layers]
+    medium_c = _Medium(target.get_nuclide_atom_densities(), library, grid,
+                       bins)
+
+    # Alpha particles reaching the interface per unit energy, integrated
+    # over the direction: sum_l S_l / 4 / S_A(E) for E < E_l. On each
+    # slowing-down step, the fraction of the step below each line counts.
+    lo = grid[:-1]
+    below = np.clip((e_alpha[None, :] - lo[:, None]) / medium_a.step, 0.0,
+                    1.0)
+    lin_stop = medium_a.atoms * medium_a.eps          # [eV/cm]
+    weight = (below @ rates) * medium_a.step / lin_stop / 4.0
+    # Energy of the alpha particles on each step (centre of the part of the
+    # step below the line is approximated by the step midpoint)
+    energy = 0.5 * (grid[:-1] + grid[1:])
+    alpha_current = float(weight.sum())
+
+    layer_spectra = [np.zeros(nb) for _ in layers]
+    if not layers:
+        target_spectrum = weight @ medium_c.spectrum(energy)
+    else:
+        # Gauss-Legendre on (0, 1) for the direction cosine, with the
+        # distribution 2 mu dmu (normalized)
+        x, w = np.polynomial.legendre.leggauss(n_angles)
+        mu = 0.5 * (x + 1.0)
+        w_mu = 0.5 * w * 2.0 * mu
+        target_spectrum = np.zeros(nb)
+        for m, wm in zip(mu, w_mu):
+            e = energy
+            for i, ((_, t), med) in enumerate(zip(layers, media)):
+                e_out = med.residual_energy(e, t / m)
+                layer_spectra[i] += wm * (weight @ (med.spectrum(e) -
+                                                    med.spectrum(e_out)))
+                e = e_out
+            target_spectrum += wm * (weight @ medium_c.spectrum(e))
+    return AlphaNInterfaceResult(bins, alpha_current, layer_spectra,
+                                 target_spectrum)
 
 
 def _watt_bins(bins, a, b):

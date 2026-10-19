@@ -14,6 +14,7 @@ from .microxs import *
 from .activation import *
 from .damage import *
 from .gas import *
+from .pka import *
 from .reaction_rates import *
 from .atom_number import *
 from .stepresult import *

@@ -698,6 +698,30 @@ distributions of the evaluations (MF6). Both return equivalent damage energy
 cross sections that combine with the fluxes of each ion in
 :func:`openmc.deplete.get_dpa` or :func:`openmc.deplete.dpa_per_source`.
 
+Primary Knock-on Atoms
+++++++++++++++++++++++
+
+:func:`openmc.deplete.pka_spectra` folds recoil matrices
+:math:`\sigma(g \to h)`, from incident group :math:`g` to recoil-energy
+group :math:`h`, with the group fluxes of the transport,
+:math:`P_h = \sum_g \sigma(g \to h) \phi_g`, in PKAs per second per
+target atom, and sums them by recoil nuclide and element with the atom
+fractions of the material (e.g. at each depletion step). Each recoil group
+is converted to damage energy (Robinson partition) and NRT displacements,
+either linear in the damage energy (as SPECTRA-PKA) or with the threshold of
+the NRT function. Recoil matrices (:class:`openmc.deplete.PKAData`) are
+
+- read from the NJOY-processed files distributed for SPECTRA-PKA, with the
+  recoil of radiative capture estimated from momentum conservation with a
+  single photon carrying the Q value;
+- computed for the Coulomb scattering of light ions with the screened
+  Coulomb cross section of the DPA module;
+- computed from the energy distributions of the products of ENDF-6
+  evaluations (MF6, laboratory frame).
+
+The incident flux is rebinned to the groups of the matrices assuming a flux
+constant per unit energy within each group.
+
 Gas Production
 ++++++++++++++
 

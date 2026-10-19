@@ -187,6 +187,73 @@ def test_removal(data):
                               * 0.1 - 0.01)
 
 
+_PKA_FILE = """\
+          (n,elastic) recoil matrix    2 0.30000E+08         4         3         1         2
+  1.0000000E-06  1.0000000E-03  1.0000000E+00  1.0000000E+01
+         1         1  2.0000000E+00  0.0000000E+00
+         2         2  3.0000000E+00  0.0000000E+00
+         3         2  1.0000000E+00  0.0000000E+00
+         3         3  1.0000000E+00  0.0000000E+00
+            (n,p) recoil matrix  103 0.30000E+08         4         3         1         2
+         3         3  5.0000000E-01  0.0000000E+00
+            (n,p) proton matrix  103 0.30000E+08         4         3         1         2
+         3         3  5.0000000E-01  0.0000000E+00
+           (n,g) cross section  102 0.30000E+08         4         1         1
+  1.0000000E-06  1.0000000E-03  1.0000000E+00  1.0000000E+01
+         1    4.0000000E+00
+         2    1.0000000E+00
+         3    0.0000000E+00
+"""
+
+
+def test_pka_spectra(tmp_path):
+    path = tmp_path / 'Fe56s.asc'
+    path.write_text(_PKA_FILE)
+    data = dep.PKAData.from_spectra_pka(path, 'Fe56')
+    assert np.allclose(data.incident_edges, [1.0, 1e3, 1e6, 1e7])
+    recoils = {ch.label: ch.recoil for ch in data.channels}
+    assert recoils['(n,elastic) recoil matrix'] == 'Fe56'
+    assert recoils['(n,p) recoil matrix'] == 'Mn56'
+    assert recoils['(n,p) proton matrix'] == 'H1'
+    assert recoils['estimated (n,g) recoil matrix'] == 'Fe57'
+
+    # Flux of 1e24 /cm2/s in each group, i.e. 1 /b/s
+    flux = np.full(3, 1e24)
+    res = dep.pka_spectra({'Fe56': 1.0}, [data], flux, data.incident_edges)
+    elastic = next(c for c in res.channels if c['recoil'] == 'Fe56')
+    assert elastic['spectrum'] == pytest.approx([2.0, 4.0, 1.0])
+    capture = next(c for c in res.channels if c['recoil'] == 'Fe57')
+    assert capture['spectrum'].sum() == pytest.approx(5.0)   # sigma phi
+    assert res.by_element['Mn'].sum() == pytest.approx(0.5)
+    assert res.by_element['H'].sum() == pytest.approx(0.5)
+    # total: heavy recoils only
+    assert res.total.sum() == pytest.approx(7.0 + 0.5 + 5.0)
+    # All recoils here are far above 2 E_d / eta: the threshold does not
+    # change the NRT displacements (see test_pka_coulomb for low energies)
+    res_t = dep.pka_spectra({'Fe56': 1.0}, [data], flux,
+                            data.incident_edges, threshold=True)
+    assert res_t.dpa['total'] == pytest.approx(res.dpa['total'])
+
+    # Rebinning conserves the flux in the overlap
+    f = dep.rebin_flux([0.0, 1.0, 3.0], [2.0, 4.0], [0.0, 2.0, 3.0])
+    assert f == pytest.approx([4.0, 2.0])
+
+
+def test_pka_coulomb():
+    # PKAs of a narrow incident group reproduce the displacement cross
+    # section of the DPA module (NRT with threshold)
+    from openmc.deplete.damage import _nrt, _robinson
+    inc = [9.9e6, 1.01e7]
+    rec = np.geomspace(1.0, 1e6, 301)
+    data = dep.PKAData.coulomb('proton', 'W184', inc, rec)
+    ch = data.channels[0]
+    sig = np.bincount(ch.cols, ch.values, minlength=300)
+    mid = np.sqrt(rec[:-1] * rec[1:])
+    nu = _nrt(_robinson(mid, 74, 183.95), 55.0, 0.8)
+    ref = dep.coulomb_displacement_xs('proton', 'W184', [1e7])[0]
+    assert (sig * nu).sum() == pytest.approx(ref, rel=0.03)
+
+
 def test_chain_matrix(data):
     chain = dep.Chain()
     for name, half_life in (('W184', None), ('Re184', 3.3e6), ('He4', None)):

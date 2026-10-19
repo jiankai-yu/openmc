@@ -1,6 +1,7 @@
 #include "openmc/simulation.h"
 
 #include "openmc/bank.h"
+#include "openmc/boron_search.h"
 #include "openmc/capi.h"
 #include "openmc/collision_track.h"
 #include "openmc/container_util.h"
@@ -142,6 +143,9 @@ int openmc_simulation_init()
       initialize_source();
     }
   }
+
+  // Boron search: select materials and set the initial concentration
+  boron_search_init();
 
   // Display header
   if (mpi::master) {
@@ -683,6 +687,9 @@ void finalize_generation()
     // Collect results and statistics
     calculate_generation_keff();
     calculate_average_keff();
+
+    // Correct the boron concentration with the generation k-effective
+    boron_search_update();
 
     // Write generation output
     if (mpi::master && settings::verbosity >= 7) {

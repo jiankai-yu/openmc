@@ -267,6 +267,24 @@ class StatePoint:
             return None
 
     @property
+    def boron_search(self):
+        """Results of the critical boron concentration search, or None
+
+        dict with 'ppm' (concentration of each generation [ppm]),
+        'critical' (average over the active generations, as a ufloat) and
+        'k_to_ppm', 'k_target', 'b10_fraction', 'materials'.
+        """
+        if 'boron_search' not in self._f:
+            return None
+        g = self._f['boron_search']
+        mean, err = g['critical_ppm'][()]
+        return {'ppm': g['ppm'][()], 'critical': ufloat(mean, err),
+                'k_to_ppm': g.attrs['k_to_ppm'],
+                'k_target': g.attrs['k_target'],
+                'b10_fraction': g.attrs['b10_fraction'],
+                'materials': list(g.attrs['materials'])}
+
+    @property
     def k_generation(self):
         if self.run_mode == 'eigenvalue':
             return self._f['k_generation'][()]

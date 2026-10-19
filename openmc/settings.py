@@ -476,6 +476,7 @@ class Settings:
 
         self._confidence_intervals = None
         self._csda = None
+        self._boron_search = None
         self._electron_treatment = None
         self._photon_transport = None
         self._atomic_relaxation = None
@@ -774,6 +775,53 @@ class Settings:
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
+
+    @property
+    def boron_search(self) -> dict:
+        """Critical boron concentration search during the eigenvalue
+        iterations. After each generation, the boron concentration C [ppm of
+        the water mass] of the selected materials is corrected as
+        C <- max(C + (k - k_target) 1e5 k_to_ppm, 0); the critical
+        concentration is its average over the active generations.
+
+        Accepted keys: 'initial' (initial concentration [ppm], default 0),
+        'k_to_ppm' (gain [ppm/pcm], default 0.1), 'k_target' (default 1.0),
+        'b10_fraction' (B10 mass fraction of boron, default 0.18431),
+        'materials' (materials or IDs; default all materials with H1, O16
+        and B10). The materials must contain B10 and B11.
+        """
+        return self._boron_search
+
+    @boron_search.setter
+    def boron_search(self, boron_search: dict | None):
+        if boron_search is None:
+            self._boron_search = None
+            return
+        cv.check_type('boron search', boron_search, Mapping)
+        out = {}
+        for key, value in boron_search.items():
+            if key == 'initial':
+                cv.check_type('initial boron concentration', value, Real)
+                cv.check_greater_than('initial boron concentration', value,
+                                      0.0, equality=True)
+            elif key == 'k_to_ppm':
+                cv.check_type('boron search gain', value, Real)
+                cv.check_greater_than('boron search gain', value, 0.0)
+            elif key == 'k_target':
+                cv.check_type('boron search target k', value, Real)
+                cv.check_greater_than('boron search target k', value, 0.0)
+            elif key == 'b10_fraction':
+                cv.check_type('B10 mass fraction', value, Real)
+                cv.check_greater_than('B10 mass fraction', value, 0.0)
+                cv.check_less_than('B10 mass fraction', value, 1.0,
+                                   equality=True)
+            elif key == 'materials':
+                value = [m.id if isinstance(m, openmc.Material) else int(m)
+                         for m in value]
+            else:
+                raise ValueError(f'Unrecognized boron search option "{key}".')
+            out[key] = value
+        self._boron_search = out
 
     @property
     def electron_treatment(self) -> str:
@@ -1798,6 +1846,16 @@ class Settings:
             element = ET.SubElement(root, "confidence_intervals")
             element.text = str(self._confidence_intervals).lower()
 
+    def _create_boron_search_subelement(self, root):
+        if self._boron_search is not None:
+            element = ET.SubElement(root, "boron_search")
+            for key, value in self._boron_search.items():
+                subelement = ET.SubElement(element, key)
+                if key == 'materials':
+                    subelement.text = ' '.join(str(x) for x in value)
+                else:
+                    subelement.text = str(value)
+
     def _create_csda_subelement(self, root):
         if self._csda is not None:
             element = ET.SubElement(root, "csda")
@@ -2337,6 +2395,19 @@ class Settings:
         if text is not None:
             self.confidence_intervals = text in ('true', '1')
 
+    def _boron_search_from_xml_element(self, root):
+        elem = root.find('boron_search')
+        if elem is not None:
+            search = {}
+            for key in ('initial', 'k_to_ppm', 'k_target', 'b10_fraction'):
+                text = get_text(elem, key)
+                if text is not None:
+                    search[key] = float(text)
+            text = get_text(elem, 'materials')
+            if text is not None:
+                search['materials'] = [int(x) for x in text.split()]
+            self.boron_search = search
+
     def _csda_from_xml_element(self, root):
         elem = root.find('csda')
         if elem is not None:
@@ -2749,6 +2820,7 @@ class Settings:
         self._create_collision_track_subelement(element)
         self._create_confidence_intervals(element)
         self._create_csda_subelement(element)
+        self._create_boron_search_subelement(element)
         self._create_electron_treatment_subelement(element)
         self._create_atomic_relaxation_subelement(element)
         self._create_energy_mode_subelement(element)
@@ -2869,6 +2941,7 @@ class Settings:
         settings._collision_track_from_xml_element(elem)
         settings._confidence_intervals_from_xml_element(elem)
         settings._csda_from_xml_element(elem)
+        settings._boron_search_from_xml_element(elem)
         settings._electron_treatment_from_xml_element(elem)
         settings._atomic_relaxation_from_xml_element(elem)
         settings._energy_mode_from_xml_element(elem)

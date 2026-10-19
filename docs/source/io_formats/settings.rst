@@ -118,6 +118,52 @@ sub-elements:
     *Default*: 0.0
 
 ----------------------------------
+``<boron_search>`` Element
+--------------------------
+
+The presence of the ``<boron_search>`` element turns on the on-the-fly search
+of the critical boron concentration in an eigenvalue calculation. After each
+generation, the boron concentration :math:`C` (ppm of the water mass, i.e.
+the mass of the H and O isotopes, of each selected material) is corrected
+with the generation k-effective,
+
+.. math::
+
+    C \leftarrow \max\left(C + 10^5 (k - k_{target})\, f, 0\right),
+
+and the B10 and B11 atom densities of the materials are updated before the
+next generation. The critical boron concentration is the average of
+:math:`C` over the active generations; it is printed with the results and
+written to the statepoint file (group ``boron_search``). The selected
+materials must contain B10 and B11 (at any concentration). This element has
+the following attributes/sub-elements:
+
+  :initial:
+    Initial boron concentration in ppm.
+
+    *Default*: 0.0
+
+  :k_to_ppm:
+    Gain :math:`f` of the correction in ppm per pcm (inverse of the boron
+    worth).
+
+    *Default*: 0.1
+
+  :k_target:
+    Target k-effective.
+
+    *Default*: 1.0
+
+  :b10_fraction:
+    Mass fraction of B10 in boron.
+
+    *Default*: 0.184309848289843 (natural boron)
+
+  :materials:
+    IDs of the materials whose boron concentration is searched.
+
+    *Default*: all materials containing H1, O16 and B10
+
 ``<confidence_intervals>`` Element
 ----------------------------------
 

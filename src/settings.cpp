@@ -15,6 +15,7 @@
 #include "openmc/collision_track.h"
 #include "openmc/constants.h"
 #include "openmc/container_util.h"
+#include "openmc/boron_search.h"
 #include "openmc/csda.h"
 #include "openmc/distribution.h"
 #include "openmc/distribution_multi.h"
@@ -644,6 +645,9 @@ void read_settings_xml(pugi::xml_node root)
   // Check for CSDA transport of heavy charged particles. The presence of the
   // <csda> element turns it on; it is also turned on automatically by a source
   // of heavy charged particles.
+  // Critical boron concentration search
+  read_boron_search(root);
+
   if (check_for_node(root, "csda")) {
     csda_transport = true;
     xml_node node_csda = root.child("csda");

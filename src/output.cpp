@@ -27,6 +27,7 @@
 #include "openmc/geometry.h"
 #include "openmc/lattice.h"
 #include "openmc/math_functions.h"
+#include "openmc/boron_search.h"
 #include "openmc/message_passing.h"
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
@@ -420,7 +421,10 @@ void print_build_info()
 
 void print_columns()
 {
-  if (settings::entropy_on) {
+  if (simulation::boron_search.active) {
+    fmt::print("  Bat./Gen.      k        Boron ppm        Average k\n"
+               "  =========   ========   ==========   ====================\n");
+  } else if (settings::entropy_on) {
     fmt::print("  Bat./Gen.      k       Entropy         Average k \n"
                "  =========   ========   ========   ====================\n");
   } else {
@@ -445,8 +449,11 @@ void print_generation()
                        std::to_string(simulation::current_gen);
   fmt::print("  {:>9}   {:8.5f}", batch_and_gen, simulation::k_generation[idx]);
 
-  // write out entropy info
-  if (settings::entropy_on) {
+  // write out the boron concentration of the generation, or entropy info
+  const auto& bs = simulation::boron_search;
+  if (bs.active && !bs.history.empty()) {
+    fmt::print("   {:10.2f}", bs.history.back());
+  } else if (settings::entropy_on) {
     fmt::print("   {:8.5f}", simulation::entropy[idx]);
   }
 
@@ -609,6 +616,11 @@ void print_results()
         fmt::print(" Combined k-effective        = {:.5f} +/- {:.5f}\n",
           k_combined[0], k_combined[1]);
       }
+    }
+    if (simulation::boron_search.active) {
+      auto [ppm, ppm_err] = boron_search_result();
+      fmt::print(" Critical boron (ppm)        = {:.2f} +/- {:.2f}\n",
+        ppm, ppm_err);
     }
     std::tie(mean, stdev) = mean_stdev(&gt(GlobalTally::LEAKAGE, 0), n);
     fmt::print(

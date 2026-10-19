@@ -23,6 +23,8 @@ and product yields.
     DataLibrary
     Decay
     FissionProductYields
+    AlphaNTarget
+    AlphaNLibrary
     WindowedMultipole
     ProbabilityTables
 
@@ -66,6 +68,9 @@ Core Functions
     decay_constant
     decay_energy
     decay_photon_energy
+    decay_alpha_energy
+    alpha_n_yield
+    get_alpha_n_library
     dose_coefficients
     gnds_name
     half_life

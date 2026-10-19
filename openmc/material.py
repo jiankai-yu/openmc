@@ -121,6 +121,19 @@ def _read_material_library(library, path):
     return data
 
 
+def _discrete_components(dist):
+    """Discrete parts of a distribution with their weights"""
+    if isinstance(dist, Discrete):
+        return [(dist, 1.0)]
+    if isinstance(dist, Mixture):
+        out = []
+        for p, d in zip(dist.probability, dist.distribution):
+            out += [(dd, w * p) for dd, w in _discrete_components(d)]
+        return out
+    warnings.warn(f'Ignoring a non-discrete alpha spectrum ({type(dist)}).')
+    return []
+
+
 class Material(IDManagerMixin):
     """A material composed of a collection of nuclides/elements.
 
@@ -449,6 +462,145 @@ class Material(IDManagerMixin):
             "get_decay_photon_energy() method and will be removed in a future "
             "version.", FutureWarning)
         return self.get_decay_photon_energy(0.0)
+
+    def get_alpha_n_source(
+        self,
+        library=None,
+        energy_bins: Sequence[float] | None = None,
+        units: str = 'n/s',
+        volume: float | None = None,
+        spontaneous_fission: bool = False,
+        exclude_nuclides: list[str] | None = None,
+        include_nuclides: list[str] | None = None,
+        step: float = 5.0e3
+    ) -> Tabular | None:
+        r"""Return the energy distribution of the neutrons produced by
+        (alpha,n) reactions in the material, optionally with spontaneous
+        fission.
+
+        The alpha particles emitted by the unstable nuclides (decay alpha
+        spectra of the depletion chain in ``openmc.config['chain_file']``)
+        are assumed to stop in the material (thick target, continuous
+        slowing down, as in SOURCES-4C and ALPHANSO); see
+        :func:`openmc.data.alpha_n_yield`.
+
+        Parameters
+        ----------
+        library : openmc.data.AlphaNLibrary or path-like, optional
+            (alpha,n) data; defaults to ``openmc.config['alpha_n_library']``
+        energy_bins : Iterable of float, optional
+            Neutron energy bin edges [eV]; default 0 to 20 MeV in 0.1 MeV
+            bins
+        units : {'n/s', 'n/s/g', 'n/s/kg', 'n/s/cm3', 'n/s/m3'}
+            Specifies the units on the integral of the distribution.
+        volume : float, optional
+            Volume of the material. If not passed, defaults to using the
+            :attr:`Material.volume` attribute.
+        spontaneous_fission : bool
+            Whether to add the spontaneous fission neutrons (Watt spectra)
+        exclude_nuclides : list of str, optional
+            Alpha (and fission) emitters to exclude.
+        include_nuclides : list of str, optional
+            Alpha (and fission) emitters to include. If specified, only these
+            nuclides emit; all nuclides remain targets and slow down the
+            alpha particles.
+        step : float
+            Width of the slowing-down steps [eV]
+
+        Returns
+        -------
+        openmc.stats.Tabular or None
+            Neutron energy distribution (histogram); its integral is the
+            source strength in the requested units. None if the material
+            emits no neutrons.
+
+        """
+        cv.check_value('units', units,
+                       {'n/s', 'n/s/g', 'n/s/kg', 'n/s/cm3', 'n/s/m3'})
+        if exclude_nuclides is not None and include_nuclides is not None:
+            raise ValueError("Cannot specify both exclude_nuclides and "
+                             "include_nuclides")
+        if units == 'n/s':
+            multiplier = volume if volume is not None else self.volume
+            if multiplier is None:
+                raise ValueError("volume must be specified if units='n/s'")
+        elif units == 'n/s/cm3':
+            multiplier = 1.0
+        elif units == 'n/s/m3':
+            multiplier = 1e6
+        elif units == 'n/s/g':
+            multiplier = 1.0 / self.get_mass_density()
+        elif units == 'n/s/kg':
+            multiplier = 1000.0 / self.get_mass_density()
+
+        from openmc.data.alpha_n import (AlphaNLibrary, _sf_rate, _watt_bins,
+                                         get_alpha_n_library)
+        if not isinstance(library, AlphaNLibrary):
+            library = get_alpha_n_library(library)
+        if energy_bins is None:
+            energy_bins = np.linspace(0.0, 20.0e6, 201)
+        bins = np.asarray(energy_bins, dtype=float)
+
+        densities = self.get_nuclide_atom_densities()
+
+        # Minor isotopes matter: e.g. most (alpha,n) neutrons of oxides come
+        # from O17 and O18, which add_element leaves out when the cross
+        # section library lacks them
+        present = {}
+        for nuc in densities:
+            present.setdefault(openmc.data.zam(nuc)[0], set()).add(nuc)
+        for nuc, abundance in openmc.data.NATURAL_ABUNDANCE.items():
+            z = openmc.data.zam(nuc)[0]
+            if (z in present and nuc not in present[z] and
+                    nuc in library.targets and abundance > 0.0):
+                warnings.warn(
+                    f'Material {self.id} contains {", ".join(sorted(present[z]))} but '
+                    f'not the (alpha,n) target {nuc} (natural abundance '
+                    f'{abundance:.3g}); add it explicitly if it is present.')
+
+        def emits(nuc):
+            if exclude_nuclides is not None and nuc in exclude_nuclides:
+                return False
+            if include_nuclides is not None and nuc not in include_nuclides:
+                return False
+            return densities[nuc] > 0.0
+
+        # Alpha emission lines [alphas/s/cm3]
+        energies, rates = [], []
+        for nuc in densities:
+            if not emits(nuc):
+                continue
+            dist = openmc.data.decay_alpha_energy(nuc)
+            if dist is None:
+                continue
+            for d, w in _discrete_components(dist):
+                energies.append(d.x)
+                rates.append(1e24 * densities[nuc] * w * d.p)
+        spectrum = np.zeros(len(bins) - 1)
+        if energies:
+            _, spectrum = openmc.data.alpha_n_yield(
+                densities, np.concatenate(energies), np.concatenate(rates),
+                library=library, energy_bins=bins, step=step)
+
+        if spontaneous_fission:
+            for nuc in densities:
+                if not emits(nuc):
+                    continue
+                rate = _sf_rate(nuc) * 1e24 * densities[nuc]
+                if rate <= 0.0:
+                    continue
+                params = library.spontaneous_fission.get(nuc)
+                if params is None or params.get('watt_a', 0.0) <= 0.0:
+                    warnings.warn(f'No spontaneous fission data for {nuc}.')
+                    continue
+                spectrum = spectrum + rate * params['nubar'] * _watt_bins(
+                    bins, params['watt_a'], params['watt_b'])
+
+        spectrum *= multiplier
+        if not np.any(spectrum > 0.0):
+            return None
+        return Tabular(bins, np.append(spectrum / np.diff(bins), 0.0),
+                       interpolation='histogram')
 
     def get_decay_photon_energy(
         self,

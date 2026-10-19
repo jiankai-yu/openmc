@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterator
 
 from openmc.data import DataLibrary
 from openmc.data.decay import _DECAY_ENERGY, _DECAY_PHOTON_ENERGY
+from openmc.data.alpha_n import _DECAY_ALPHA_ENERGY, _SF_RATE
 
 __all__ = ["config"]
 
@@ -43,6 +44,10 @@ class _Config(MutableMapping):
         Path to a depletion chain XML file. Also sets/unsets the
         OPENMC_CHAIN_FILE environment variable. Setting or deleting this
         clears internal decay data caches.
+    alpha_n_library : pathlib.Path
+        Path to an (alpha,n) data library (HDF5) used for (alpha,n) neutron
+        sources. Also sets/unsets the OPENMC_ALPHA_N_LIBRARY environment
+        variable.
     resolve_paths : bool
         If True (default), all paths assigned are resolved to absolute
         paths. If False, paths are stored as they are provided.
@@ -51,7 +56,8 @@ class _Config(MutableMapping):
     _PATH_KEYS: Dict[str, str] = {
         'cross_sections': 'OPENMC_CROSS_SECTIONS',
         'mg_cross_sections': 'OPENMC_MG_CROSS_SECTIONS',
-        'chain_file': 'OPENMC_CHAIN_FILE'
+        'chain_file': 'OPENMC_CHAIN_FILE',
+        'alpha_n_library': 'OPENMC_ALPHA_N_LIBRARY'
     }
 
     def __init__(self, data: dict = ()):
@@ -79,6 +85,8 @@ class _Config(MutableMapping):
         if key == 'chain_file':
             _DECAY_PHOTON_ENERGY.clear()
             _DECAY_ENERGY.clear()
+            _DECAY_ALPHA_ENERGY.clear()
+            _SF_RATE.clear()
 
     def __setitem__(self, key: str, value: Any):
         """Set a configuration key and its corresponding value.
@@ -105,6 +113,8 @@ class _Config(MutableMapping):
             if key == 'chain_file':
                 _DECAY_PHOTON_ENERGY.clear()
                 _DECAY_ENERGY.clear()
+                _DECAY_ALPHA_ENERGY.clear()
+                _SF_RATE.clear()
 
             if not stored_path.exists():
                 warnings.warn(f"Path '{stored_path}' does not exist.", UserWarning)

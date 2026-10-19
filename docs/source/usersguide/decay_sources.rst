@@ -275,3 +275,52 @@ relevant tallies. This can be done with the aid of the
 
     # Apply time correction factors
     tally = d1s.apply_time_correction(dose_tally, factors, time_index)
+
+.. _usersguide_alpha_n:
+
+(alpha,n) Neutron Sources
+=========================
+
+Materials containing alpha emitters (actinide oxides and fluorides, AmBe and
+AmLi sources, waste forms) emit neutrons through (alpha,n) reactions on their
+light nuclides. :meth:`openmc.Material.get_alpha_n_source` returns the energy
+distribution of these neutrons, with an integral equal to the source strength,
+in the same way :meth:`~openmc.Material.get_decay_photon_energy` does for
+decay photons. The calculation follows the thick-target, continuous
+slowing-down model of SOURCES-4C and ALPHANSO: the alpha lines of the decay
+data in the :ref:`depletion chain <usersguide_data>` are slowed down in the
+material (Bragg additivity of the stopping powers), the (alpha,n) neutron
+production on each target nuclide is integrated along the slowing down, and
+the neutrons of each level of the residual nucleus are distributed between
+their two-body kinematic limits (the MT=91 continuum uses its tabulated energy
+distribution). Spontaneous fission neutrons (Watt spectra) can be added with
+``spontaneous_fission=True``.
+
+The (alpha,n) cross sections, level branching, stopping powers and
+spontaneous fission parameters come from an :class:`openmc.data.AlphaNLibrary`
+stored in HDF5. A library can be converted once from an ALPHANSO installation
+(evaluation hierarchy ENDF/B-VIII.1, JENDL-5, Parvu et al., TENDL-2023) or
+assembled from ENDF-6 incident-alpha files with
+:meth:`openmc.data.AlphaNTarget.from_endf`::
+
+    import openmc.data
+    lib = openmc.data.AlphaNLibrary.from_alphanso()   # needs alphanso
+    lib.export_to_hdf5('alpha_n.h5')
+
+The library and the chain are then set in the configuration, and the source
+can be used directly in a fixed-source calculation::
+
+    openmc.config['chain_file'] = 'chain_endfb80.xml'
+    openmc.config['alpha_n_library'] = 'alpha_n.h5'
+
+    energy = puo2.get_alpha_n_source(spontaneous_fission=True)   # [n/s]
+    source = openmc.IndependentSource(
+        space=openmc.stats.Box(*cell.bounding_box),
+        constraints={'domains': [cell]},
+        energy=energy,
+        strength=energy.integral())
+
+For the material compositions of a depletion calculation, use the materials
+returned by :meth:`openmc.deplete.StepResult.get_material`. The function
+:func:`openmc.data.alpha_n_yield` gives the yield and spectrum of alpha beams
+on thick targets (neutrons per alpha).

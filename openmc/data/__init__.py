@@ -13,6 +13,7 @@ from .data import *
 from .neutron import *
 from .photon import *
 from .decay import *
+from .alpha_n import *
 from .reaction import *
 from . import ace
 from .angle_distribution import *

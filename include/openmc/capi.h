@@ -104,6 +104,16 @@ int openmc_boron_search_get(bool* active, double* initial, double* k_to_ppm,
 int openmc_boron_search_result(double* ppm, double* ppm_err, double* current);
 int openmc_boron_search_history(const double** history, size_t* n);
 int openmc_set_boron_concentration(double ppm);
+int openmc_rod_search_set(bool active, const int32_t* cell_ids, int32_t n,
+  int axis, double initial, double lower, double upper, double k_target,
+  double gain, double direction, double max_step);
+int openmc_rod_search_get(bool* active, const int32_t** cell_ids, int32_t* n,
+  int* axis, double* initial, double* lower, double* upper, double* k_target,
+  double* gain, double* direction, double* max_step);
+int openmc_rod_search_result(
+  double* position, double* position_err, double* current);
+int openmc_rod_search_history(const double** history, size_t* n);
+int openmc_set_rod_position(double position);
 int openmc_get_material_index(int32_t id, int32_t* index);
 int openmc_get_mesh_index(int32_t id, int32_t* index);
 int openmc_get_n_batches(int* n_batches, bool get_max_batches);

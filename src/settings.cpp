@@ -16,6 +16,7 @@
 #include "openmc/constants.h"
 #include "openmc/container_util.h"
 #include "openmc/boron_search.h"
+#include "openmc/rod_search.h"
 #include "openmc/csda.h"
 #include "openmc/distribution.h"
 #include "openmc/distribution_multi.h"
@@ -647,6 +648,9 @@ void read_settings_xml(pugi::xml_node root)
   // of heavy charged particles.
   // Critical boron concentration search
   read_boron_search(root);
+
+  // Critical control rod position search
+  read_rod_search(root);
 
   if (check_for_node(root, "csda")) {
     csda_transport = true;

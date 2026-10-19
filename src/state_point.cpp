@@ -9,6 +9,7 @@
 
 #include "openmc/bank.h"
 #include "openmc/boron_search.h"
+#include "openmc/rod_search.h"
 #include "openmc/bank_io.h"
 #include "openmc/capi.h"
 #include "openmc/constants.h"
@@ -128,6 +129,7 @@ extern "C" int openmc_statepoint_write(const char* filename, bool* write_source)
     if (settings::run_mode == RunMode::EIGENVALUE) {
       write_eigenvalue_hdf5(file_id);
       write_boron_search(file_id);
+      write_rod_search(file_id);
     }
 
     hid_t tallies_group = create_group(file_id, "tallies");

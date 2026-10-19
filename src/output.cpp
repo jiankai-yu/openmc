@@ -28,6 +28,7 @@
 #include "openmc/lattice.h"
 #include "openmc/math_functions.h"
 #include "openmc/boron_search.h"
+#include "openmc/rod_search.h"
 #include "openmc/message_passing.h"
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
@@ -424,6 +425,9 @@ void print_columns()
   if (simulation::boron_search.active) {
     fmt::print("  Bat./Gen.      k        Boron ppm        Average k\n"
                "  =========   ========   ==========   ====================\n");
+  } else if (simulation::rod_search.active) {
+    fmt::print("  Bat./Gen.      k        Rod (cm)         Average k\n"
+               "  =========   ========   ==========   ====================\n");
   } else if (settings::entropy_on) {
     fmt::print("  Bat./Gen.      k       Entropy         Average k \n"
                "  =========   ========   ========   ====================\n");
@@ -451,8 +455,11 @@ void print_generation()
 
   // write out the boron concentration of the generation, or entropy info
   const auto& bs = simulation::boron_search;
+  const auto& rs = simulation::rod_search;
   if (bs.active && !bs.history.empty()) {
     fmt::print("   {:10.2f}", bs.history.back());
+  } else if (rs.active && !rs.history.empty()) {
+    fmt::print("   {:10.3f}", rs.history.back());
   } else if (settings::entropy_on) {
     fmt::print("   {:8.5f}", simulation::entropy[idx]);
   }
@@ -621,6 +628,15 @@ void print_results()
       auto [ppm, ppm_err] = boron_search_result();
       fmt::print(" Critical boron (ppm)        = {:.2f} +/- {:.2f}\n",
         ppm, ppm_err);
+    }
+    if (simulation::rod_search.active) {
+      const auto& rs = simulation::rod_search;
+      auto [pos, pos_err] = rod_search_result();
+      fmt::print(" Critical rod position (cm)  = {:.3f} +/- {:.3f}\n",
+        pos, pos_err);
+      if (pos_err == 0.0 && (pos == rs.lower || pos == rs.upper))
+        warning("The rod search stayed at a limit of the rod travel: no "
+                "critical position in the range.");
     }
     std::tie(mean, stdev) = mean_stdev(&gt(GlobalTally::LEAKAGE, 0), n);
     fmt::print(

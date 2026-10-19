@@ -96,8 +96,9 @@ def _normalize_timesteps(
     return (np.asarray(seconds), np.asarray(source_rates))
 
 
-OperatorResult = namedtuple('OperatorResult', ['k', 'rates', 'boron'],
-                            defaults=(None,))
+OperatorResult = namedtuple('OperatorResult',
+                            ['k', 'rates', 'boron', 'rod'],
+                            defaults=(None, None))
 OperatorResult.__doc__ = """\
 Result of applying transport operator
 
@@ -110,12 +111,16 @@ rates : openmc.deplete.ReactionRates
 boron : uncertainties.ufloat or None
     Critical boron concentration [ppm] found by the on-the-fly search of
     the transport calculation, if used
+rod : uncertainties.ufloat or None
+    Critical control rod displacement [cm] found by the on-the-fly search
+    of the transport calculation, if used
 
 """
 try:
     OperatorResult.k.__doc__ = None
     OperatorResult.rates.__doc__ = None
     OperatorResult.boron.__doc__ = None
+    OperatorResult.rod.__doc__ = None
 except AttributeError:
     # Can't set __doc__ on properties on Python 3.4
     pass
@@ -841,7 +846,8 @@ class Integrator(ABC):
             # Scale reaction rates by ratio of source rates
             rates *= source_rate / res.source_rate
         boron = None if res.boron is None else ufloat(*res.boron)
-        return bos_conc, OperatorResult(k, rates, boron)
+        rod = None if res.rod is None else ufloat(*res.rod)
+        return bos_conc, OperatorResult(k, rates, boron, rod)
 
     def _get_start_data(self) -> tuple[float, int]:
         """

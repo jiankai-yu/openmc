@@ -558,6 +558,36 @@ class Results(list):
                 boron[i] = result.boron
         return _get_time_as(times, time_units), boron
 
+    def get_rod_position(
+            self, time_units: str = 'd') -> tuple[np.ndarray, np.ndarray]:
+        """Critical control rod displacement of each depletion step
+
+        Found by the on-the-fly rod search of the transport calculations
+        (see :attr:`openmc.Settings.rod_search`): the rod withdrawal curve.
+
+        Parameters
+        ----------
+        time_units : {"s", "d", "min", "h", "a"}, optional
+            Desired units for the times array
+
+        Returns
+        -------
+        times : numpy.ndarray
+            Array of times in specified units
+        position : numpy.ndarray
+            Critical displacement [cm] (column 0) and its standard error
+            (column 1) at each time; NaN without a search
+
+        """
+        cv.check_value("time_units", time_units, {"s", "d", "min", "h", "a"})
+        times = np.empty_like(self, dtype=float)
+        position = np.full((len(self), 2), np.nan)
+        for i, result in enumerate(self):
+            times[i] = result.time[0]
+            if getattr(result, 'rod', None) is not None:
+                position[i] = result.rod
+        return _get_time_as(times, time_units), position
+
     def get_eigenvalue(self, time_units: str = 's') -> tuple[np.ndarray, np.ndarray]:
         warn("The get_eigenvalue(...) function has been renamed get_keff and "
              "will be removed in a future version of OpenMC.", FutureWarning)

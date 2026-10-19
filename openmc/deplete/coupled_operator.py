@@ -458,7 +458,14 @@ class CoupledOperator(OpenMCOperator):
             openmc.lib.boron_search(initial=boron.nominal_value)
             openmc.lib.set_boron_concentration(boron.nominal_value)
 
-        op_result = OperatorResult(keff, rates, boron)
+        # Same for the critical control rod position
+        rod = None
+        if openmc.lib.rod_search_settings()['active']:
+            rod = openmc.lib.critical_rod_position()
+            openmc.lib.rod_search(initial=rod.nominal_value)
+            openmc.lib.set_rod_position(rod.nominal_value)
+
+        op_result = OperatorResult(keff, rates, boron, rod)
 
         self._n_calls += 1
 

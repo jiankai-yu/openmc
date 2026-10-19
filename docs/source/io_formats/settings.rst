@@ -164,6 +164,8 @@ the following attributes/sub-elements:
 
     *Default*: all materials containing H1, O16 and B10
 
+The boron search cannot be combined with the ``<rod_search>`` element.
+
 ``<confidence_intervals>`` Element
 ----------------------------------
 
@@ -862,6 +864,71 @@ or sub-elements:
             (asymptotic) kernel is used above ``energy_max``.
 
   .. note:: This element is not used in the multi-group :ref:`energy_mode`.
+
+-------------------------
+``<rod_search>`` Element
+-------------------------
+
+The presence of the ``<rod_search>`` element turns on the on-the-fly search
+of the critical position of a control rod bank in an eigenvalue calculation.
+The bank is a control group of cells filled with the rod universes (or
+lattices) that move together along one axis: their displacement :math:`z`
+(cm) is added to the translations the cells have in the model. After each
+generation, the displacement is corrected with the generation k-effective,
+
+.. math::
+
+    z \leftarrow \min\left(\max\left(z - d\, 10^5 (k - k_{target})\, g,
+    z_{lower}\right), z_{upper}\right),
+
+where :math:`d = 1` if a positive displacement withdraws the rods. The
+critical position is the average of :math:`z` over the active generations;
+it is printed with the results and written to the statepoint file (group
+``rod_search``). A gain :math:`g` close to the inverse of the largest
+differential rod worth converges in a few generations; a gain more than twice
+that makes the position oscillate. The rod universes must extend over the
+whole travel. This element cannot be combined with ``<boron_search>`` and has
+the following attributes/sub-elements:
+
+  :cells:
+    IDs of the cells moved together.
+
+  :axis:
+    Axis of the motion, ``x``, ``y`` or ``z``.
+
+    *Default*: z
+
+  :initial:
+    Initial displacement in cm.
+
+    *Default*: 0.0
+
+  :limits:
+    Lower and upper limits of the displacement in cm (rods fully inserted
+    and fully withdrawn).
+
+    *Default*: unlimited
+
+  :k_target:
+    Target k-effective.
+
+    *Default*: 1.0
+
+  :gain:
+    Gain :math:`g` of the correction in cm per pcm.
+
+    *Default*: 0.01
+
+  :direction:
+    1 if a positive displacement withdraws the rods (raises k), -1 if it
+    inserts them.
+
+    *Default*: 1
+
+  :max_step:
+    Largest move in one generation in cm.
+
+    *Default*: unlimited
 
 ----------------------
 ``<run_mode>`` Element

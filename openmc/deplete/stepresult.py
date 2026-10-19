@@ -78,6 +78,7 @@ class StepResult:
         self.data = None
         self.keff_search_root = None
         self.boron = None
+        self.rod = None
 
     def __repr__(self):
         t = self.time[0]
@@ -379,6 +380,9 @@ class StepResult:
         if self.boron is not None:
             handle.create_dataset("boron_ppm", (1, 2), maxshape=(None, 2),
                                   dtype='float64', fillvalue=np.nan)
+        if self.rod is not None:
+            handle.create_dataset("rod_position", (1, 2), maxshape=(None, 2),
+                                  dtype='float64', fillvalue=np.nan)
 
     def _to_hdf5(self, handle, index, parallel=False, write_rates: bool = False):
         """Converts results object into an hdf5 object.
@@ -414,6 +418,8 @@ class StepResult:
         proc_time_dset = handle["/depletion time"]
         keff_search_root_dset = handle["/keff_search_root"]
         boron_dset = handle["/boron_ppm"] if "boron_ppm" in handle else None
+        rod_dset = (handle["/rod_position"] if "rod_position" in handle
+                    else None)
 
         # Get number of results stored
         number_shape = list(number_dset.shape)
@@ -453,6 +459,8 @@ class StepResult:
 
             if boron_dset is not None:
                 boron_dset.resize((new_shape, 2))
+            if rod_dset is not None:
+                rod_dset.resize((new_shape, 2))
 
         # If nothing to write, just return
         if len(self.index_mat) == 0:
@@ -477,6 +485,9 @@ class StepResult:
             if boron_dset is not None:
                 boron_dset[index] = (self.boron if self.boron is not None
                                      else (np.nan, np.nan))
+            if rod_dset is not None:
+                rod_dset[index] = (self.rod if self.rod is not None
+                                   else (np.nan, np.nan))
 
     @classmethod
     def from_hdf5(cls, handle, step):
@@ -531,6 +542,10 @@ class StepResult:
 
         if "boron_ppm" in handle and step < handle["/boron_ppm"].shape[0]:
             results.boron = handle["/boron_ppm"][step, :]
+
+        if ("rod_position" in handle
+                and step < handle["/rod_position"].shape[0]):
+            results.rod = handle["/rod_position"][step, :]
 
         if results.proc_time is None:
             results.proc_time = np.array([np.nan])
@@ -644,6 +659,9 @@ class StepResult:
         boron = getattr(op_results, 'boron', None)
         if boron is not None:
             results.boron = (boron.nominal_value, boron.std_dev)
+        rod = getattr(op_results, 'rod', None)
+        if rod is not None:
+            results.rod = (rod.nominal_value, rod.std_dev)
 
         if not Path(path).is_file():
             Path(path).parent.mkdir(parents=True, exist_ok=True)

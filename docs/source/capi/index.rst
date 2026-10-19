@@ -304,6 +304,60 @@ Functions
    :return: Return status (negative if an error occurs)
    :rtype: int
 
+.. c:function:: int openmc_rod_search_set(bool active, const int32_t* cell_ids, int32_t n, int axis, double initial, double lower, double upper, double k_target, double gain, double direction, double max_step)
+
+   Configure the on-the-fly critical control rod position search (see the
+   ``<rod_search>`` element of settings.xml); it takes effect at the next
+   initialization of a simulation.
+
+   :param bool active: Whether to search the rod position
+   :param cell_ids: IDs of the filled cells moved together
+   :type cell_ids: const int32_t*
+   :param int32_t n: Number of cell IDs
+   :param int axis: Axis of the motion (0, 1, 2 for x, y, z)
+   :param double initial: Initial displacement in cm
+   :param double lower: Lower limit of the displacement in cm
+   :param double upper: Upper limit of the displacement in cm
+   :param double k_target: Target k-effective
+   :param double gain: Gain of the correction in cm per pcm
+   :param double direction: 1 if a positive displacement withdraws the rods,
+                            -1 otherwise
+   :param double max_step: Largest move in one generation in cm
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_rod_search_get(bool* active, const int32_t** cell_ids, int32_t* n, int* axis, double* initial, double* lower, double* upper, double* k_target, double* gain, double* direction, double* max_step)
+
+   Get the settings of the rod search
+
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_rod_search_result(double* position, double* position_err, double* current)
+
+   Critical rod displacement of the last eigenvalue calculation: average
+   over the active generations, its standard error, and the current
+   displacement, all in cm
+
+   :return: Return status (negative if the search is not active)
+   :rtype: int
+
+.. c:function:: int openmc_rod_search_history(const double** history, size_t* n)
+
+   Displacement [cm] used in each generation of the last calculation
+
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_set_rod_position(double position)
+
+   Move the cells of the rod search to a displacement [cm] from the
+   translations they had when first selected
+
+   :param double position: Displacement in cm
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
 .. c:function:: int openmc_get_keff(double k_combined[2])
 
    :param double[2] k_combined: Combined estimate of k-effective

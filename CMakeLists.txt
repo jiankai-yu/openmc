@@ -339,6 +339,7 @@ list(APPEND libopenmc_SOURCES
   src/cross_sections.cpp
   src/charged_reactions.cpp
   src/boron_search.cpp
+  src/rod_search.cpp
   src/csda.cpp
   src/incl_interface.cpp
   src/dagmc.cpp

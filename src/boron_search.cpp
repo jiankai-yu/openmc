@@ -69,6 +69,7 @@ void update_totals(Material& mat)
 void read_boron_search(pugi::xml_node root)
 {
   auto& bs = simulation::boron_search;
+  bs = BoronSearch {};
   if (!check_for_node(root, "boron_search"))
     return;
   bs.active = true;
@@ -194,26 +195,32 @@ void boron_search_update()
 std::pair<double, double> boron_search_result()
 {
   const auto& bs = simulation::boron_search;
+  return search_average(bs.history, bs.ppm);
+}
+
+std::pair<double, double> search_average(
+  const vector<double>& history, double current)
+{
   int n_skip = settings::n_inactive * settings::gen_per_batch;
-  int n = static_cast<int>(bs.history.size()) - n_skip;
+  int n = static_cast<int>(history.size()) - n_skip;
   if (n < 1)
-    return {bs.ppm, 0.0};
+    return {current, 0.0};
   double sum = 0.0, sum_sq = 0.0;
-  for (int i = n_skip; i < bs.history.size(); ++i) {
-    sum += bs.history[i];
-    sum_sq += bs.history[i] * bs.history[i];
+  for (int i = n_skip; i < history.size(); ++i) {
+    sum += history[i];
+    sum_sq += history[i] * history[i];
   }
   double mean = sum / n;
   double var = std::max(sum_sq / n - mean * mean, 0.0);
   double std_err = n > 1 ? std::sqrt(var / (n - 1)) : 0.0;
 
-  // The feedback correlates successive concentrations (by 1 - gain * boron
-  // worth per generation); widen the error with the lag-1 autocorrelation
-  // of an AR(1) process
+  // The feedback correlates successive iterates (by 1 - gain * worth per
+  // generation); widen the error with the lag-1 autocorrelation of an AR(1)
+  // process
   if (n > 2 && var > 0.0) {
     double cov = 0.0;
-    for (int i = n_skip + 1; i < bs.history.size(); ++i)
-      cov += (bs.history[i] - mean) * (bs.history[i - 1] - mean);
+    for (int i = n_skip + 1; i < history.size(); ++i)
+      cov += (history[i] - mean) * (history[i - 1] - mean);
     double rho = std::clamp(cov / (n - 1) / var, 0.0, 0.99);
     std_err *= std::sqrt((1.0 + rho) / (1.0 - rho));
   }

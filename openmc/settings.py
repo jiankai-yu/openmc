@@ -477,6 +477,7 @@ class Settings:
         self._confidence_intervals = None
         self._csda = None
         self._boron_search = None
+        self._rod_search = None
         self._electron_treatment = None
         self._photon_transport = None
         self._atomic_relaxation = None
@@ -822,6 +823,70 @@ class Settings:
                 raise ValueError(f'Unrecognized boron search option "{key}".')
             out[key] = value
         self._boron_search = out
+
+    @property
+    def rod_search(self) -> dict:
+        """Critical control rod position search during the eigenvalue
+        iterations. The cells of a control group (cells filled with the rod
+        universes) move together along an axis; after each generation their
+        displacement z [cm] from the translations of the model is corrected
+        as z <- clamp(z - direction (k - k_target) 1e5 gain, lower, upper);
+        the critical position is its average over the active generations.
+
+        Accepted keys: 'cells' (cells or IDs, required), 'axis' ('x', 'y'
+        or 'z', default 'z'), 'initial' (initial displacement [cm], default
+        0), 'limits' (lower and upper displacement [cm], default unlimited),
+        'k_target' (default 1.0), 'gain' ([cm/pcm], about the inverse of the
+        largest differential rod worth, default 0.01), 'direction' (1 if a
+        positive displacement withdraws the rods, -1 otherwise; default 1),
+        'max_step' (largest move in one generation [cm], default unlimited).
+        """
+        return self._rod_search
+
+    @rod_search.setter
+    def rod_search(self, rod_search: dict | None):
+        if rod_search is None:
+            self._rod_search = None
+            return
+        cv.check_type('rod search', rod_search, Mapping)
+        out = {}
+        for key, value in rod_search.items():
+            if key == 'cells':
+                value = [c.id if isinstance(c, openmc.Cell) else int(c)
+                         for c in value]
+                if not value:
+                    raise ValueError('The rod search needs cells.')
+            elif key == 'axis':
+                cv.check_value('rod search axis', value, ('x', 'y', 'z'))
+            elif key == 'initial':
+                cv.check_type('initial rod displacement', value, Real)
+            elif key == 'limits':
+                value = tuple(float(x) for x in value)
+                if len(value) != 2 or not value[0] <= value[1]:
+                    raise ValueError('The rod search limits must be (lower, '
+                                     'upper) with lower <= upper.')
+            elif key == 'k_target':
+                cv.check_type('rod search target k', value, Real)
+                cv.check_greater_than('rod search target k', value, 0.0)
+            elif key == 'gain':
+                cv.check_type('rod search gain', value, Real)
+                cv.check_greater_than('rod search gain', value, 0.0)
+            elif key == 'direction':
+                cv.check_value('rod search direction', value, (1, -1))
+                value = int(value)
+            elif key == 'max_step':
+                cv.check_type('rod search largest step', value, Real)
+                cv.check_greater_than('rod search largest step', value, 0.0)
+            else:
+                raise ValueError(f'Unrecognized rod search option "{key}".')
+            out[key] = value
+        if 'cells' not in out:
+            raise ValueError('The rod search needs cells.')
+        lower, upper = out.get('limits', (-float('inf'), float('inf')))
+        if not lower <= out.get('initial', 0.0) <= upper:
+            raise ValueError('The initial rod displacement is outside the '
+                             'limits.')
+        self._rod_search = out
 
     @property
     def electron_treatment(self) -> str:
@@ -1856,6 +1921,16 @@ class Settings:
                 else:
                     subelement.text = str(value)
 
+    def _create_rod_search_subelement(self, root):
+        if self._rod_search is not None:
+            element = ET.SubElement(root, "rod_search")
+            for key, value in self._rod_search.items():
+                subelement = ET.SubElement(element, key)
+                if key in ('cells', 'limits'):
+                    subelement.text = ' '.join(str(x) for x in value)
+                else:
+                    subelement.text = str(value)
+
     def _create_csda_subelement(self, root):
         if self._csda is not None:
             element = ET.SubElement(root, "csda")
@@ -2408,6 +2483,28 @@ class Settings:
                 search['materials'] = [int(x) for x in text.split()]
             self.boron_search = search
 
+    def _rod_search_from_xml_element(self, root):
+        elem = root.find('rod_search')
+        if elem is not None:
+            search = {}
+            text = get_text(elem, 'cells')
+            if text is not None:
+                search['cells'] = [int(x) for x in text.split()]
+            text = get_text(elem, 'axis')
+            if text is not None:
+                search['axis'] = text.strip()
+            for key in ('initial', 'k_target', 'gain', 'max_step'):
+                text = get_text(elem, key)
+                if text is not None:
+                    search[key] = float(text)
+            text = get_text(elem, 'direction')
+            if text is not None:
+                search['direction'] = int(float(text))
+            text = get_text(elem, 'limits')
+            if text is not None:
+                search['limits'] = tuple(float(x) for x in text.split())
+            self.rod_search = search
+
     def _csda_from_xml_element(self, root):
         elem = root.find('csda')
         if elem is not None:
@@ -2821,6 +2918,7 @@ class Settings:
         self._create_confidence_intervals(element)
         self._create_csda_subelement(element)
         self._create_boron_search_subelement(element)
+        self._create_rod_search_subelement(element)
         self._create_electron_treatment_subelement(element)
         self._create_atomic_relaxation_subelement(element)
         self._create_energy_mode_subelement(element)
@@ -2942,6 +3040,7 @@ class Settings:
         settings._confidence_intervals_from_xml_element(elem)
         settings._csda_from_xml_element(elem)
         settings._boron_search_from_xml_element(elem)
+        settings._rod_search_from_xml_element(elem)
         settings._electron_treatment_from_xml_element(elem)
         settings._atomic_relaxation_from_xml_element(elem)
         settings._energy_mode_from_xml_element(elem)

@@ -62,6 +62,11 @@ void boron_search_apply(double ppm);
 //! (the error accounts for the lag-1 autocorrelation of the iterates)
 std::pair<double, double> boron_search_result();
 
+//! Mean and standard error of the iterates of a search over the active
+//! generations, or (current, 0) before the active generations
+std::pair<double, double> search_average(
+  const vector<double>& history, double current);
+
 //! Write the search history to a statepoint file
 void write_boron_search(hid_t file_id);
 

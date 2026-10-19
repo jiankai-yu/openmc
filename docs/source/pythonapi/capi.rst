@@ -18,6 +18,7 @@ Functions
    boron_search_settings
    calculate_volumes
    critical_boron
+   critical_rod_position
    current_batch
    export_properties
    export_weight_windows
@@ -46,8 +47,13 @@ Functions
    reset_timers
    run
    run_in_memory
+   rod_position
+   rod_search
+   rod_search_history
+   rod_search_settings
    run_random_ray
    set_boron_concentration
+   set_rod_position
    sample_external_source
    slice_data
    slice_data_overlap_count

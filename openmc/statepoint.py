@@ -285,6 +285,25 @@ class StatePoint:
                 'materials': list(g.attrs['materials'])}
 
     @property
+    def rod_search(self):
+        """Results of the critical control rod position search, or None
+
+        dict with 'position' (displacement of each generation [cm]),
+        'critical' (average over the active generations, as a ufloat) and
+        'cells', 'axis', 'limits', 'k_target', 'gain', 'direction'.
+        """
+        if 'rod_search' not in self._f:
+            return None
+        g = self._f['rod_search']
+        mean, err = g['critical_position'][()]
+        return {'position': g['position'][()], 'critical': ufloat(mean, err),
+                'cells': list(g.attrs['cells']),
+                'axis': 'xyz'[int(g.attrs['axis'])],
+                'limits': tuple(g.attrs['limits']),
+                'k_target': g.attrs['k_target'], 'gain': g.attrs['gain'],
+                'direction': int(g.attrs['direction'])}
+
+    @property
     def k_generation(self):
         if self.run_mode == 'eigenvalue':
             return self._f['k_generation'][()]

@@ -74,6 +74,7 @@ def _coord_levels():
 
 from .error import *
 from .core import *
+from .boron_search import *
 from .nuclide import *
 from .material import *
 from .cell import *

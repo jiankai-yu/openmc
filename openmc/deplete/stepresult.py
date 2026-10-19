@@ -77,6 +77,7 @@ class StepResult:
 
         self.data = None
         self.keff_search_root = None
+        self.boron = None
 
     def __repr__(self):
         t = self.time[0]
@@ -375,6 +376,10 @@ class StepResult:
             "keff_search_root", (1,), maxshape=(None,),
             dtype="float64")
 
+        if self.boron is not None:
+            handle.create_dataset("boron_ppm", (1, 2), maxshape=(None, 2),
+                                  dtype='float64', fillvalue=np.nan)
+
     def _to_hdf5(self, handle, index, parallel=False, write_rates: bool = False):
         """Converts results object into an hdf5 object.
 
@@ -408,6 +413,7 @@ class StepResult:
         source_rate_dset = handle["/source_rate"]
         proc_time_dset = handle["/depletion time"]
         keff_search_root_dset = handle["/keff_search_root"]
+        boron_dset = handle["/boron_ppm"] if "boron_ppm" in handle else None
 
         # Get number of results stored
         number_shape = list(number_dset.shape)
@@ -445,6 +451,9 @@ class StepResult:
             keff_search_root_shape[0] = new_shape
             keff_search_root_dset.resize(keff_search_root_shape)
 
+            if boron_dset is not None:
+                boron_dset.resize((new_shape, 2))
+
         # If nothing to write, just return
         if len(self.index_mat) == 0:
             return
@@ -465,6 +474,9 @@ class StepResult:
                     self.proc_time / (comm.size * self.n_hdf5_mats)
                 )
             keff_search_root_dset[index] = self.keff_search_root
+            if boron_dset is not None:
+                boron_dset[index] = (self.boron if self.boron is not None
+                                     else (np.nan, np.nan))
 
     @classmethod
     def from_hdf5(cls, handle, step):
@@ -516,6 +528,9 @@ class StepResult:
         if "keff_search_root" in handle:
             keff_search_root_dset = handle["/keff_search_root"]
             results.keff_search_root = keff_search_root_dset[step]
+
+        if "boron_ppm" in handle and step < handle["/boron_ppm"].shape[0]:
+            results.boron = handle["/boron_ppm"][step, :]
 
         if results.proc_time is None:
             results.proc_time = np.array([np.nan])
@@ -626,6 +641,9 @@ class StepResult:
         if results.proc_time is not None:
             results.proc_time = comm.reduce(proc_time, op=MPI.SUM)
         results.keff_search_root = keff_search_root
+        boron = getattr(op_results, 'boron', None)
+        if boron is not None:
+            results.boron = (boron.nominal_value, boron.std_dev)
 
         if not Path(path).is_file():
             Path(path).parent.mkdir(parents=True, exist_ok=True)

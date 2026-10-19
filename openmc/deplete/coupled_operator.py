@@ -450,7 +450,15 @@ class CoupledOperator(OpenMCOperator):
         # Get k and uncertainty
         keff = ufloat(*openmc.lib.keff())
 
-        op_result = OperatorResult(keff, rates)
+        # Critical boron concentration of the on-the-fly search: start the
+        # next transport solve from it and leave the water at it
+        boron = None
+        if openmc.lib.boron_search_settings()['active']:
+            boron = openmc.lib.critical_boron()
+            openmc.lib.boron_search(initial=boron.nominal_value)
+            openmc.lib.set_boron_concentration(boron.nominal_value)
+
+        op_result = OperatorResult(keff, rates, boron)
 
         self._n_calls += 1
 

@@ -255,6 +255,55 @@ Functions
 
    :param int32_t* id: Unused integer ID
 
+.. c:function:: int openmc_boron_search_set(bool active, double initial, double k_to_ppm, double k_target, double b10_fraction, const int32_t* material_ids, int32_t n)
+
+   Configure the on-the-fly critical boron concentration search (see the
+   ``<boron_search>`` element of settings.xml); it takes effect at the next
+   initialization of a simulation.
+
+   :param bool active: Whether to search the boron concentration
+   :param double initial: Initial concentration in ppm of the water mass
+   :param double k_to_ppm: Gain of the correction in ppm per pcm
+   :param double k_target: Target k-effective
+   :param double b10_fraction: Mass fraction of B10 in boron
+   :param material_ids: IDs of the materials (none: all with H1, O16 and B10)
+   :type material_ids: const int32_t*
+   :param int32_t n: Number of material IDs
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_boron_search_get(bool* active, double* initial, double* k_to_ppm, double* k_target, double* b10_fraction, const int32_t** material_ids, int32_t* n)
+
+   Get the settings of the boron search
+
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_boron_search_result(double* ppm, double* ppm_err, double* current)
+
+   Critical boron concentration of the last eigenvalue calculation: average
+   over the active generations, its standard error, and the current
+   concentration of the materials, all in ppm
+
+   :return: Return status (negative if the search is not active)
+   :rtype: int
+
+.. c:function:: int openmc_boron_search_history(const double** history, size_t* n)
+
+   Concentration [ppm] used in each generation of the last calculation
+
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
+.. c:function:: int openmc_set_boron_concentration(double ppm)
+
+   Set the boron concentration [ppm of the water mass] of the materials of
+   the boron search (B10 and B11 atom densities)
+
+   :param double ppm: Boron concentration
+   :return: Return status (negative if an error occurs)
+   :rtype: int
+
 .. c:function:: int openmc_get_keff(double k_combined[2])
 
    :param double[2] k_combined: Combined estimate of k-effective

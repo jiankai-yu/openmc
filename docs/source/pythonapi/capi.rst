@@ -12,7 +12,12 @@ Functions
    :nosignatures:
    :template: myfunction.rst
 
+   boron_concentration
+   boron_search
+   boron_search_history
+   boron_search_settings
    calculate_volumes
+   critical_boron
    current_batch
    export_properties
    export_weight_windows
@@ -42,6 +47,7 @@ Functions
    run
    run_in_memory
    run_random_ray
+   set_boron_concentration
    sample_external_source
    slice_data
    slice_data_overlap_count

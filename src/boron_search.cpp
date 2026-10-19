@@ -6,6 +6,7 @@
 
 #include <fmt/core.h>
 
+#include "openmc/capi.h"
 #include "openmc/constants.h"
 #include "openmc/error.h"
 #include "openmc/hdf5_interface.h"
@@ -92,6 +93,43 @@ void read_boron_search(pugi::xml_node root)
     fatal_error("The B10 mass fraction must be in (0, 1].");
 }
 
+namespace {
+
+//! Resolve the materials of the search; returns an error message or ""
+std::string select_materials()
+{
+  auto& bs = simulation::boron_search;
+  bs.materials.clear();
+  if (bs.material_ids.empty()) {
+    // All materials with H1, O16 and B10
+    for (int i = 0; i < model::materials.size(); ++i) {
+      const auto& mat = *model::materials[i];
+      if (find_nuclide(mat, "H1") >= 0 && find_nuclide(mat, "O16") >= 0 &&
+          find_nuclide(mat, "B10") >= 0)
+        bs.materials.push_back(i);
+    }
+    if (bs.materials.empty())
+      return "Boron search: no material contains H1, O16 and B10.";
+  } else {
+    for (auto id : bs.material_ids) {
+      auto it = model::material_map.find(id);
+      if (it == model::material_map.end())
+        return fmt::format("Boron search: material {} does not exist.", id);
+      bs.materials.push_back(it->second);
+    }
+  }
+  for (int i : bs.materials) {
+    const auto& mat = *model::materials[i];
+    if (find_nuclide(mat, "B10") < 0 || find_nuclide(mat, "B11") < 0)
+      return fmt::format("Boron search: material {} must contain B10 and "
+                         "B11 (at any concentration).",
+        mat.id());
+  }
+  return "";
+}
+
+} // namespace
+
 void boron_search_init()
 {
   auto& bs = simulation::boron_search;
@@ -105,32 +143,9 @@ void boron_search_init()
   if (!settings::run_CE)
     fatal_error("The boron search needs continuous-energy data.");
 
-  // Materials: those given, or all with H1, O16 and B10
-  bs.materials.clear();
-  if (bs.material_ids.empty()) {
-    for (int i = 0; i < model::materials.size(); ++i) {
-      const auto& mat = *model::materials[i];
-      if (find_nuclide(mat, "H1") >= 0 && find_nuclide(mat, "O16") >= 0 &&
-          find_nuclide(mat, "B10") >= 0)
-        bs.materials.push_back(i);
-    }
-    if (bs.materials.empty())
-      fatal_error("Boron search: no material contains H1, O16 and B10.");
-  } else {
-    for (auto id : bs.material_ids) {
-      auto it = model::material_map.find(id);
-      if (it == model::material_map.end())
-        fatal_error(fmt::format("Boron search: material {} does not exist.", id));
-      bs.materials.push_back(it->second);
-    }
-  }
-  for (int i : bs.materials) {
-    const auto& mat = *model::materials[i];
-    if (find_nuclide(mat, "B10") < 0 || find_nuclide(mat, "B11") < 0)
-      fatal_error(fmt::format("Boron search: material {} must contain B10 and "
-                              "B11 (at any concentration).",
-        mat.id()));
-  }
+  auto msg = select_materials();
+  if (!msg.empty())
+    fatal_error(msg);
 
   bs.history.clear();
   bs.ppm = bs.initial;
@@ -203,6 +218,89 @@ std::pair<double, double> boron_search_result()
     std_err *= std::sqrt((1.0 + rho) / (1.0 - rho));
   }
   return {mean, std_err};
+}
+
+//==============================================================================
+// C API
+//==============================================================================
+
+extern "C" int openmc_boron_search_set(bool active, double initial,
+  double k_to_ppm, double k_target, double b10_fraction,
+  const int32_t* material_ids, int32_t n)
+{
+  if (initial < 0.0 || k_to_ppm <= 0.0 || k_target <= 0.0 ||
+      b10_fraction <= 0.0 || b10_fraction > 1.0 || n < 0) {
+    set_errmsg("Invalid boron search settings: initial >= 0, k_to_ppm > 0, "
+               "k_target > 0 and 0 < b10_fraction <= 1 are required.");
+    return OPENMC_E_INVALID_ARGUMENT;
+  }
+  auto& bs = simulation::boron_search;
+  bs.active = active;
+  bs.initial = initial;
+  bs.k_to_ppm = k_to_ppm;
+  bs.k_target = k_target;
+  bs.b10_fraction = b10_fraction;
+  bs.material_ids.assign(material_ids, material_ids + n);
+  bs.materials.clear();
+  return 0;
+}
+
+extern "C" int openmc_boron_search_get(bool* active, double* initial,
+  double* k_to_ppm, double* k_target, double* b10_fraction,
+  const int32_t** material_ids, int32_t* n)
+{
+  const auto& bs = simulation::boron_search;
+  *active = bs.active;
+  *initial = bs.initial;
+  *k_to_ppm = bs.k_to_ppm;
+  *k_target = bs.k_target;
+  *b10_fraction = bs.b10_fraction;
+  *material_ids = bs.material_ids.data();
+  *n = static_cast<int32_t>(bs.material_ids.size());
+  return 0;
+}
+
+extern "C" int openmc_boron_search_result(
+  double* ppm, double* ppm_err, double* current)
+{
+  const auto& bs = simulation::boron_search;
+  if (!bs.active) {
+    set_errmsg("The boron search is not active.");
+    return OPENMC_E_INVALID_ARGUMENT;
+  }
+  auto [mean, err] = boron_search_result();
+  *ppm = mean;
+  *ppm_err = err;
+  *current = bs.ppm;
+  return 0;
+}
+
+extern "C" int openmc_boron_search_history(const double** history, size_t* n)
+{
+  const auto& bs = simulation::boron_search;
+  *history = bs.history.data();
+  *n = bs.history.size();
+  return 0;
+}
+
+extern "C" int openmc_set_boron_concentration(double ppm)
+{
+  if (ppm < 0.0) {
+    set_errmsg("The boron concentration must not be negative.");
+    return OPENMC_E_INVALID_ARGUMENT;
+  }
+  if (!settings::run_CE) {
+    set_errmsg("Boron concentrations need continuous-energy data.");
+    return OPENMC_E_INVALID_ARGUMENT;
+  }
+  auto msg = select_materials();
+  if (!msg.empty()) {
+    set_errmsg(msg);
+    return OPENMC_E_INVALID_ARGUMENT;
+  }
+  simulation::boron_search.ppm = ppm;
+  boron_search_apply(ppm);
+  return 0;
 }
 
 void write_boron_search(hid_t file_id)

@@ -95,6 +95,15 @@ int openmc_get_cell_index(int32_t id, int32_t* index);
 int openmc_get_filter_index(int32_t id, int32_t* index);
 void openmc_get_filter_next_id(int32_t* id);
 int openmc_get_keff(double k_combined[]);
+int openmc_boron_search_set(bool active, double initial, double k_to_ppm,
+  double k_target, double b10_fraction, const int32_t* material_ids,
+  int32_t n);
+int openmc_boron_search_get(bool* active, double* initial, double* k_to_ppm,
+  double* k_target, double* b10_fraction, const int32_t** material_ids,
+  int32_t* n);
+int openmc_boron_search_result(double* ppm, double* ppm_err, double* current);
+int openmc_boron_search_history(const double** history, size_t* n);
+int openmc_set_boron_concentration(double ppm);
 int openmc_get_material_index(int32_t id, int32_t* index);
 int openmc_get_mesh_index(int32_t id, int32_t* index);
 int openmc_get_n_batches(int* n_batches, bool get_max_batches);

@@ -527,6 +527,37 @@ class Results(list):
         times = _get_time_as(times, time_units)
         return times, eigenvalues
 
+    def get_boron_concentration(
+            self, time_units: str = 'd') -> tuple[np.ndarray, np.ndarray]:
+        """Critical boron concentration of each depletion step
+
+        Found by the on-the-fly boron search of the transport calculations
+        (see :attr:`openmc.Settings.boron_search`): the boron let-down
+        curve.
+
+        Parameters
+        ----------
+        time_units : {"s", "d", "min", "h", "a"}, optional
+            Desired units for the times array
+
+        Returns
+        -------
+        times : numpy.ndarray
+            Array of times in specified units
+        boron : numpy.ndarray
+            Critical boron concentration [ppm] (column 0) and its standard
+            error (column 1) at each time; NaN without a search
+
+        """
+        cv.check_value("time_units", time_units, {"s", "d", "min", "h", "a"})
+        times = np.empty_like(self, dtype=float)
+        boron = np.full((len(self), 2), np.nan)
+        for i, result in enumerate(self):
+            times[i] = result.time[0]
+            if getattr(result, 'boron', None) is not None:
+                boron[i] = result.boron
+        return _get_time_as(times, time_units), boron
+
     def get_eigenvalue(self, time_units: str = 's') -> tuple[np.ndarray, np.ndarray]:
         warn("The get_eigenvalue(...) function has been renamed get_keff and "
              "will be removed in a future version of OpenMC.", FutureWarning)

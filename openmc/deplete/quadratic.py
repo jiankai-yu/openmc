@@ -246,7 +246,9 @@ class QuadraticDepletionIntegrator(Integrator):
             raise NotImplementedError('Restarts are not supported by the '
                                       'quadratic depletion integrator.')
         with change_directory(self.operator.output_dir):
-            n_c = self.operator.initial_condition()
+            # Copies: the operator's initial condition shares memory with
+            # its atom numbers, which each transport solution overwrites
+            n_c = [x.copy() for x in self.operator.initial_condition()]
             t, self._i_res = 0.0, 0
             rates_src = list(self.source_rates)
 

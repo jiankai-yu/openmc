@@ -102,6 +102,20 @@ class GdPin(TransportOperator):
         return np.split(sol.y[:, -1], self.n)
 
 
+class SharedPin(GdPin):
+    """Like CoupledOperator: the initial condition shares memory with the
+    atom numbers that each transport solution overwrites"""
+
+    def initial_condition(self):
+        self._numbers = super().initial_condition()
+        return self._numbers
+
+    def __call__(self, vec, source_rate):
+        for own, new in zip(self._numbers, vec):
+            own[:] = new
+        return super().__call__(vec, source_rate)
+
+
 def gd155(op, vec):
     i = op.nucs.index('Gd155')
     return sum(v[i] for v in vec)
@@ -172,3 +186,22 @@ def test_postcorrection_factors(run_in_tmpdir):
     with pytest.raises(ValueError):
         dep.QuadraticDepletionIntegrator(op, [1.0], source_rates=1.0,
                                          variable='Gd157')
+
+
+@pytest.mark.parametrize('opts', [{}, {'quadratic': False,
+                                       'postcorrection': False}])
+def test_operator_sharing_initial_condition(run_in_tmpdir, opts):
+    """The stored initial state and the depletion do not depend on whether
+    the operator's initial condition shares memory with its atom numbers"""
+    dt = [0.25 * 86400.0, 6 * 86400.0, 10 * 86400.0]
+    out = {}
+    for label, op in (('own', GdPin()), ('shared', SharedPin())):
+        dep.QuadraticDepletionIntegrator(op, dt, source_rates=1.0,
+                                         **opts).integrate(
+            output=False, path=f'{label}.h5')
+        out[label] = dep.Results(f'{label}.h5')
+    n0 = GdPin().initial_condition()
+    for k in range(len(n0)):
+        assert np.array_equal(out['shared'][0].data[k], n0[k])
+        assert np.allclose(out['shared'][-1].data[k], out['own'][-1].data[k],
+                           rtol=1e-12)

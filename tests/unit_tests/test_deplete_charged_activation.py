@@ -1,5 +1,7 @@
 """Tests for charged-particle activation channels in depletion."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -41,6 +43,16 @@ def test_group_xs(data):
     # Re183 rises linearly in energy from 10 to 100 MeV
     assert np.all(xs['(p,x)Re183'] > 0.0)
     assert xs['(p,x)Re183'][1] > xs['(p,x)Re183'][0]
+
+
+def test_from_endf_mts(endf_data):
+    path = Path(endf_data) / 'neutrons' / 'n-026_Fe_056.endf'
+    full = dep.ChargedActivationData.from_endf(path, 'neutron')
+    capture = dep.ChargedActivationData.from_endf(path, 'neutron', mts=[102])
+    assert set(capture.residuals) == {'Fe57'}
+    assert not capture.gases
+    assert len(full.residuals) > 1
+    assert 'Fe57' in full.residuals
 
 
 def test_emitted_particles():

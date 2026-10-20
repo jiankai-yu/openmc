@@ -164,9 +164,12 @@ double Reaction::collapse_rate(int64_t i_temp, span<const double> energy,
       double xs_l = xs[i_low - i_threshold];
       double xs_r = xs[i_low + 1 - i_threshold];
 
-      // Determine actual energies
+      // Determine actual energies; a group above the end of the energy grid
+      // has no overlap with the last segment (no extrapolation)
       double E_low = std::max(E_group_low, E_l);
       double E_high = std::min(E_group_high, E_r);
+      if (E_high <= E_low)
+        continue;
 
       // Determine average cross section across segment
       double m = (xs_r - xs_l) / (E_r - E_l);
@@ -182,7 +185,7 @@ double Reaction::collapse_rate(int64_t i_temp, span<const double> energy,
     i_low = i_high;
 
     // Check for end of energy grid
-    if (i_low + 1 == grid.size())
+    if (E_group_high >= grid.back())
       break;
   }
 

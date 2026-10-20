@@ -14,7 +14,11 @@ deplete with neutron and charged-particle fluxes together.
 Neutron evaluations with residual production data (e.g. the TENDL group
 files of FISPACT-II, to 200 MeV and beyond) can be read the same way; their
 channels ``(n,x)W183_m1`` replace the standard neutron reactions of the chain
-for those targets.
+for those targets. Alternatively, only the reactions that the standard
+channels of the chain cannot represent can be read, e.g. ``mts=[5]`` for the
+residuals and light particles of MT 5 in the MF6 data of evaluations such as
+ENDF/B-VIII.0 Fe-56 (all channels above 20 MeV and the lumped ones below);
+these complement the standard reactions.
 """
 
 from __future__ import annotations
@@ -218,7 +222,7 @@ class ChargedActivationData:
         return average(np.asarray(self.removal, dtype=float))
 
     @classmethod
-    def from_endf(cls, filename, projectile=None):
+    def from_endf(cls, filename, projectile=None, mts=None):
         """Read production cross sections from an ENDF-6 evaluation
 
         The products of a reaction are taken from MF6 (residuals and light
@@ -236,8 +240,14 @@ class ChargedActivationData:
             ENDF-6 file of a charged-particle sublibrary
         projectile : str, optional
             Incident particle; by default inferred from its mass
+        mts : iterable of int, optional
+            Reactions (MT numbers) to read; by default all of them. For
+            example, ``[5]`` reads only the products of MT 5 of a neutron
+            evaluation, whose other reactions are already standard channels
+            of the chain.
 
         """
+        selected = None if mts is None else set(mts)
         ev = openmc.data.Evaluation(filename)
         if projectile is None:
             projectile = _projectile_from_mass(ev.projectile['mass'])
@@ -274,7 +284,7 @@ class ChargedActivationData:
             # (MT 201-599) are not reactions with a residual
             if mt in (1, 2, 3, 18) or 200 < mt < 600 or mt >= 850:
                 continue
-            if mt in skip:
+            if mt in skip or (selected is not None and mt not in selected):
                 continue
             fo = io.StringIO(ev.section[3, mt])
             get_head_record(fo)

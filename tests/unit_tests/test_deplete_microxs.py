@@ -129,6 +129,24 @@ def test_microxs_zero_flux():
     assert np.all(microxs.data == 0.0)
 
 
+def test_multigroup_flux_above_data():
+    """Groups above the end of the cross section data add no reaction rate"""
+    chain_file = Path(__file__).parents[1] / 'chain_simple.xml'
+    energies = [0., 6.25e-1, 5.53e3, 8.21e5, 2.e7]
+    flux = np.array([1.0, 2.0, 3.0, 4.0])
+    microxs = MicroXS.from_multigroup_flux(
+        energies=energies, multigroup_flux=flux, chain_file=chain_file)
+
+    # Extra groups up to 1 GeV, with flux only above any data (200 MeV)
+    flux_ext = np.append(flux, [0.0, 5.0, 6.0])
+    microxs_ext = MicroXS.from_multigroup_flux(
+        energies=energies + [2.e8, 5.e8, 1.e9], multigroup_flux=flux_ext,
+        chain_file=chain_file)
+    assert np.all(microxs_ext.data >= 0.0)
+    assert microxs_ext.data * flux_ext.sum() == \
+        pytest.approx(microxs.data * flux.sum())
+
+
 @pytest.mark.parametrize('include_model_tallies', [None, False, True])
 def test_hybrid_tally_setup(include_model_tallies):
     """In hybrid mode a 1-group RR tally is added alongside the flux tally."""

@@ -41,6 +41,7 @@ algorithms <https://dspace.mit.edu/handle/1721.1/113721>`_.
     LEQIIntegrator
     SICELIIntegrator
     SILEQIIntegrator
+   QuadraticDepletionIntegrator
 
 Each of these classes expects a "transport operator" to be passed. OpenMC
 provides the following transport operator classes:

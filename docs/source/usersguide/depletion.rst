@@ -511,6 +511,32 @@ transfers between materials via ``destination_material``. See
 :ref:`methods_depletion` for the augmented-matrix formulation used when both
 features are active.
 
+Gadolinium-Bearing Fuel
+=======================
+
+The large capture cross sections of Gd155 and Gd157 make the microscopic
+reaction rates of the Gd isotopes in a Gd-bearing pin change strongly within
+a depletion step (spatial self-shielding), so conventional
+predictor-corrector schemes need small steps. The
+:class:`~openmc.deplete.QuadraticDepletionIntegrator` implements the
+quadratic depletion method of CASMO-5 (D. Lee, J. Rhodes, K. Smith, Nucl.
+Sci. Eng. 174, 79 (2013)) as implemented in MCS: one transport solution per
+step; in the corrector the capture rates of the Gd isotopes are quadratic
+functions of the Gd155 density, fitted through the transport solutions at
+the previous, current and predicted end of step, and the predicted Gd
+densities used in the transport solution are postcorrected. Materials whose
+Gd155 or Gd157 density is above a threshold are treated this way; the other
+materials use the CE/LI corrector::
+
+    integrator = openmc.deplete.QuadraticDepletionIntegrator(
+        op, timesteps, power_density=40.0, timestep_units='d')
+    integrator.integrate()
+
+With ``quadratic=False, postcorrection=False`` the same class is the
+conventional predictor-corrector with one transport solution per step, for
+comparisons. Gd-bearing pins should be divided into rings (e.g. 10 equal-area
+rings) so that the self-shielding is resolved spatially.
+
 Fuel Shuffling Between Cycles
 =============================
 

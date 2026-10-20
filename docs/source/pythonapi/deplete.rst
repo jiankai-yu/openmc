@@ -287,6 +287,17 @@ the following abstract base classes:
    abc.SIIntegrator
    abc.DepSystemSolver
 
+Fuel Shuffling
+--------------
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+   :template: myclass.rst
+
+   FuelShuffle
+   ShuffleReport
+
 R2S Automation
 --------------
 

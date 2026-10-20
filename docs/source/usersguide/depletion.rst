@@ -511,6 +511,54 @@ transfers between materials via ``destination_material``. See
 :ref:`methods_depletion` for the augmented-matrix formulation used when both
 features are active.
 
+Fuel Shuffling Between Cycles
+=============================
+
+Multi-cycle calculations reload the core between depletion cycles: some
+assemblies are discharged, the others are moved (and possibly rotated) and
+fresh assemblies are loaded. The :class:`~openmc.deplete.FuelShuffle` class
+does this on the depletable materials of a model, in the manner of the
+refueling module of the MCS code. The positions of the core lattice are
+labelled on a core map; each depletable material is identified by its
+position and its location inside the assembly, so the depletable materials
+must be differentiated (one material per pin or region)::
+
+    model.differentiate_depletable_mats(diff_volume_method='divide equally')
+    labels = [['A1', 'B1', 'C1'],
+              ['A2', 'B2', 'C2'],
+              ['A3', 'B3', 'C3']]          # '-' for unrefuelled positions
+    shuffle = openmc.deplete.FuelShuffle(model, core_lattice, labels)
+
+    # Cycle 1
+    op = openmc.deplete.CoupledOperator(model, chain_file)
+    openmc.deplete.PredictorIntegrator(op, steps, power).integrate()
+
+    # Reload: the label of the assembly moved to each position, 'NEW' for a
+    # fresh assembly (or a key of the fresh argument), '-' to keep it
+    reload = [['NEW', 'A2', 'NEW'],
+              ['C2',  'A1', 'B1'],
+              ['NEW', 'B3', 'NEW']]
+    rotation = [[0, 90, 0], [180, 90, 270], [0, 0, 0]]   # degrees, CCW
+    report = shuffle.shuffle(reload, results='depletion_results.h5',
+                             rotation=rotation)
+
+    # Cycle 2 starts from the shuffled compositions
+    op = openmc.deplete.CoupledOperator(model, chain_file)
+    ...
+
+The shuffle copies the compositions of the last step of the results (all
+nuclides of the chain) into the materials of the model. Assemblies can be
+rotated (0, 90, 180 or 270 degrees counter-clockwise) and reflected
+(``flip='x'`` or ``'y'``, applied before the rotation), which also maps
+assemblies between the quadrants of partial-core models. Fresh assemblies
+are given as materials, as dictionaries of materials by location, or as the
+label of a position whose initial assembly is reused; ``'NEW'`` reloads the
+initial assembly of the position. The returned
+:class:`~openmc.deplete.ShuffleReport` lists the moves, the new loading
+(assemblies keep their names through the cycles), the compositions of the
+discharged assemblies and the burnup (fissions per initial metal atom) of
+every assembly.
+
 Comparing to Other Codes
 ========================
 

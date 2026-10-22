@@ -9,7 +9,9 @@ traveling in straight lines and experiencing occasional collisions that change
 their energy and direction. Photons undergo four basic interactions as they pass
 through matter: coherent (Rayleigh) scattering, incoherent (Compton) scattering,
 photoelectric effect, and pair/triplet production. Photons with energy in the
-MeV range may also undergo photonuclear reactions with an atomic nucleus. In
+MeV range may also undergo photonuclear reactions with an atomic nucleus
+(treated when the ``<photonuclear>`` setting is on and photonuclear data are
+available; see :ref:`io_settings`). In
 addition to these primary interaction mechanisms, all processes other than
 coherent scattering can result in the excitation/ionization of atoms. The
 de-excitation of these atoms can result in the emission of electrons and

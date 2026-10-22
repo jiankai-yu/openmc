@@ -19,6 +19,7 @@
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
 #include "openmc/photon.h"
+#include "openmc/photonuclear.h"
 #include "openmc/plot.h"
 #include "openmc/random_lcg.h"
 #include "openmc/random_ray/random_ray_simulation.h"
@@ -52,6 +53,7 @@ void free_memory()
   free_memory_thermal();
   free_memory_chain();
   free_memory_charged_reactions();
+  free_memory_photonuclear();
   library_clear();
   nuclides_clear();
   free_memory_source();

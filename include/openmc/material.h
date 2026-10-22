@@ -225,6 +225,7 @@ public:
   ScatteringMedium csda_scattering_; //!< Composition for multiple scattering
   vector<ChargedMaterialData>
     csda_nuclear_; //!< Nuclear reaction data indexed by csda_index()
+  ChargedMaterialData photonuclear_; //!< Photonuclear reaction data
 
 private:
   //----------------------------------------------------------------------------

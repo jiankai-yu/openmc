@@ -13,6 +13,7 @@
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
 #include "openmc/photon.h"
+#include "openmc/photonuclear.h"
 #include "openmc/settings.h"
 #include "openmc/simulation.h"
 #include "openmc/thermal.h"
@@ -65,6 +66,8 @@ Library::Library(pugi::xml_node node, const std::string& directory)
       type_ = Type::helion;
     } else if (type == "alpha") {
       type_ = Type::alpha;
+    } else if (type == "photonuclear") {
+      type_ = Type::photonuclear;
     } else {
       fatal_error("Unrecognized library type: " + type);
     }
@@ -264,6 +267,11 @@ void read_ce_cross_sections(const vector<vector<double>>& nuc_temps,
   // Read nuclear reaction data of heavy charged particles
   if (settings::csda_transport && settings::csda_nuclear) {
     read_charged_nuclear_data();
+  }
+
+  // Read photonuclear reaction data
+  if (settings::photon_transport && settings::photonuclear) {
+    read_photonuclear_data();
   }
 
   if (settings::photon_transport &&

@@ -227,6 +227,11 @@ class Settings:
         Number of particles per generation
     photon_transport : bool
         Whether to use photon transport.
+    photonuclear : bool
+        Whether transported photons undergo photonuclear reactions, from
+        libraries of type "photonuclear" in cross_sections.xml (see
+        :class:`openmc.data.IncidentPhotonuclear`). Requires photon
+        transport.
     plot_seed : int
        Initial seed for randomly generated plot colors.
     ptables : bool
@@ -480,6 +485,7 @@ class Settings:
         self._rod_search = None
         self._electron_treatment = None
         self._photon_transport = None
+        self._photonuclear = None
         self._atomic_relaxation = None
         self._plot_seed = None
         self._ptables = None
@@ -924,6 +930,15 @@ class Settings:
     def photon_transport(self, photon_transport: bool):
         cv.check_type('photon transport', photon_transport, bool)
         self._photon_transport = photon_transport
+
+    @property
+    def photonuclear(self) -> bool:
+        return self._photonuclear
+
+    @photonuclear.setter
+    def photonuclear(self, photonuclear: bool):
+        cv.check_type('photonuclear reactions', photonuclear, bool)
+        self._photonuclear = photonuclear
 
     @property
     def uniform_source_sampling(self) -> bool:
@@ -1953,6 +1968,11 @@ class Settings:
             element = ET.SubElement(root, "atomic_relaxation")
             element.text = str(self._atomic_relaxation).lower()
 
+    def _create_photonuclear_subelement(self, root):
+        if self._photonuclear is not None:
+            element = ET.SubElement(root, "photonuclear")
+            element.text = str(self._photonuclear).lower()
+
     def _create_photon_transport_subelement(self, root):
         if self._photon_transport is not None:
             element = ET.SubElement(root, "photon_transport")
@@ -2559,6 +2579,11 @@ class Settings:
         if text is not None:
             self.max_order = int(text)
 
+    def _photonuclear_from_xml_element(self, root):
+        text = get_text(root, 'photonuclear')
+        if text is not None:
+            self.photonuclear = text in ('true', '1')
+
     def _photon_transport_from_xml_element(self, root):
         text = get_text(root, 'photon_transport')
         if text is not None:
@@ -2924,6 +2949,7 @@ class Settings:
         self._create_energy_mode_subelement(element)
         self._create_max_order_subelement(element)
         self._create_photon_transport_subelement(element)
+        self._create_photonuclear_subelement(element)
         self._create_uniform_source_sampling_subelement(element)
         self._create_plot_seed_subelement(element)
         self._create_ptables_subelement(element)
@@ -3046,6 +3072,7 @@ class Settings:
         settings._energy_mode_from_xml_element(elem)
         settings._max_order_from_xml_element(elem)
         settings._photon_transport_from_xml_element(elem)
+        settings._photonuclear_from_xml_element(elem)
         settings._uniform_source_sampling_from_xml_element(elem)
         settings._plot_seed_from_xml_element(elem)
         settings._ptables_from_xml_element(elem)

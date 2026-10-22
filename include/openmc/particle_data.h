@@ -214,6 +214,7 @@ struct MacroXS {
   double incoherent;      //!< macroscopic incoherent xs
   double photoelectric;   //!< macroscopic photoelectric xs
   double pair_production; //!< macroscopic pair production xs
+  double photonuclear;    //!< macroscopic photonuclear xs
 };
 
 //==============================================================================

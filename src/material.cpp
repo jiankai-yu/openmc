@@ -22,6 +22,7 @@
 #include "openmc/mgxs_interface.h"
 #include "openmc/nuclide.h"
 #include "openmc/photon.h"
+#include "openmc/photonuclear.h"
 #include "openmc/search.h"
 #include "openmc/settings.h"
 #include "openmc/simulation.h"
@@ -993,6 +994,7 @@ void Material::calculate_photon_xs(Particle& p) const
   p.macro_xs().incoherent = 0.0;
   p.macro_xs().photoelectric = 0.0;
   p.macro_xs().pair_production = 0.0;
+  p.macro_xs().photonuclear = 0.0;
 
   // Add contribution from each nuclide in material
   for (int i = 0; i < nuclide_.size(); ++i) {
@@ -1020,6 +1022,13 @@ void Material::calculate_photon_xs(Particle& p) const
     p.macro_xs().incoherent += atom_density * micro.incoherent;
     p.macro_xs().photoelectric += atom_density * micro.photoelectric;
     p.macro_xs().pair_production += atom_density * micro.pair_production;
+  }
+
+  // Photonuclear reactions of the nuclides
+  if (settings::photonuclear && !photonuclear_.empty()) {
+    double xs = photonuclear_macro_xs(photonuclear_, p.E(), p.density_mult());
+    p.macro_xs().photonuclear = xs;
+    p.macro_xs().total += xs;
   }
 }
 

@@ -16,6 +16,7 @@
 #include "openmc/ncrystal_interface.h"
 #include "openmc/nuclide.h"
 #include "openmc/photon.h"
+#include "openmc/photonuclear.h"
 #include "openmc/physics_common.h"
 #include "openmc/random_dist.h"
 #include "openmc/random_lcg.h"
@@ -312,6 +313,14 @@ void sample_photon_reaction(Particle& p)
     return;
   }
 
+  // Photonuclear reaction with a nuclide
+  if (p.macro_xs().photonuclear > 0.0 &&
+      prn(p.current_seed()) * p.macro_xs().total <
+        p.macro_xs().photonuclear) {
+    sample_photonuclear(p);
+    return;
+  }
+
   // Sample element within material
   int i_element = sample_element(p);
   const auto& micro {p.photon_xs(i_element)};
@@ -565,8 +574,9 @@ int sample_nuclide(Particle& p)
 
 int sample_element(Particle& p)
 {
-  // Sample cumulative distribution function
-  double cutoff = prn(p.current_seed()) * p.macro_xs().total;
+  // Sample cumulative distribution function of the atomic interactions
+  double cutoff = prn(p.current_seed()) *
+                  (p.macro_xs().total - p.macro_xs().photonuclear);
 
   // Get pointers to elements, densities
   const auto& mat {model::materials[p.material()]};

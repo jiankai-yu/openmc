@@ -50,7 +50,8 @@ attributes:
 
   :type:
     The type of data contained in the file. Accepted values are 'neutron',
-    'thermal', 'photon', and 'wmp'.
+    'thermal', 'photon', 'wmp', and 'photonuclear' (photonuclear
+    reaction data of a nuclide, see :class:`openmc.data.IncidentPhotonuclear`).
 
 .. _depletion_element:
 

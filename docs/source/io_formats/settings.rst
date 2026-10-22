@@ -661,6 +661,26 @@ particles per batch for a fixed source simulation.
 
   *Default*: None
 
+--------------------------
+``<photonuclear>`` Element
+--------------------------
+
+The ``<photonuclear>`` element turns on photonuclear reactions of transported
+photons (it requires ``<photon_transport>``). The photonuclear cross sections
+of the nuclides with data in libraries of type ``photonuclear`` of the
+cross_sections.xml file are added to the photon total cross section. In a
+photonuclear collision the nuclide and the reaction are sampled from their
+cross sections, the emitted neutrons and photons are banked (protons,
+deuterons, tritons, helions and alphas only with CSDA transport of charged
+particles), heavier residual nuclei deposit their energy locally, and the
+photon is absorbed. Product distributions given in the center-of-mass frame
+are transformed to the laboratory frame with a Lorentz boost along the photon
+direction. Prompt and delayed photofission neutrons are emitted at the
+collision. Photonuclear data are converted from ENDF-6 evaluations with
+:class:`openmc.data.IncidentPhotonuclear`.
+
+  *Default*: false
+
 ------------------------------
 ``<photon_transport>`` Element
 ------------------------------

@@ -27,7 +27,8 @@ public:
     deuteron,
     triton,
     helion,
-    alpha
+    alpha,
+    photonuclear
   };
 
   // Constructors

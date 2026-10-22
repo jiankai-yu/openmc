@@ -16,6 +16,9 @@
 
 namespace openmc {
 
+//! Smallest Kalbach-Mann slope treated as anisotropic
+constexpr double KM_A_MIN {1.0e-8};
+
 //==============================================================================
 //! KalbachMann implementation
 //==============================================================================
@@ -230,8 +233,11 @@ void KalbachMann::sample(
   double km_r, km_a;
   sample_params(E_in, E_out, km_a, km_r, seed);
 
-  // Sampled correlated angle from Kalbach-Mann parameters
-  if (prn(seed) > km_r) {
+  // Sampled correlated angle from Kalbach-Mann parameters. A zero slope
+  // (allowed in ENDF, e.g. photonuclear data) is the isotropic limit.
+  if (std::abs(km_a) < KM_A_MIN) {
+    mu = uniform_distribution(-1., 1., seed);
+  } else if (prn(seed) > km_r) {
     double T = uniform_distribution(-1., 1., seed) * std::sinh(km_a);
     mu = std::log(T + std::sqrt(T * T + 1.0)) / km_a;
   } else {
@@ -246,6 +252,8 @@ double KalbachMann::sample_energy_and_pdf(
   sample_params(E_in, E_out, km_a, km_r, seed);
 
   // https://docs.openmc.org/en/latest/methods/neutron_physics.html#equation-KM-pdf-angle
+  if (std::abs(km_a) < KM_A_MIN)
+    return 0.5;
   return km_a / (2 * std::sinh(km_a)) *
          (std::cosh(km_a * mu) + km_r * std::sinh(km_a * mu));
 }

@@ -38,6 +38,7 @@ sections, atomic relaxation):
     :template: myclass.rst
 
     IncidentPhoton
+    IncidentPhotonuclear
     PhotonReaction
     AtomicRelaxation
 

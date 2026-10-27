@@ -144,6 +144,8 @@ int openmc_finalize()
   settings::res_scat_energy_max = 1000.0;
   settings::restart_run = false;
   settings::run_CE = true;
+  settings::secondary_write = false;
+  settings::secondary_write_config = SecondaryWriteConfig {};
   settings::run_mode = RunMode::UNSET;
   settings::surface_grazing_cutoff = 0.001;
   settings::surface_grazing_ratio = 0.5;

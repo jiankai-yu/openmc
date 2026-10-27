@@ -19,6 +19,7 @@
 #include "openmc/photon.h"
 #include "openmc/random_lcg.h"
 #include "openmc/random_ray/flat_source_domain.h"
+#include "openmc/secondary_write.h"
 #include "openmc/settings.h"
 #include "openmc/source.h"
 #include "openmc/state_point.h"
@@ -478,6 +479,11 @@ void allocate_banks()
     // Allocate collision track bank
     collision_track_reserve_bank();
   }
+
+  if (settings::secondary_write) {
+    // Allocate bank of secondary particles to be written
+    secondary_write_reserve_bank();
+  }
 }
 
 void initialize_batch()
@@ -625,6 +631,10 @@ void finalize_batch()
   // Write collision track file if requested
   if (settings::collision_track) {
     collision_track_flush_bank();
+  }
+  // Write secondary particle file if requested
+  if (settings::secondary_write) {
+    secondary_write_flush_bank();
   }
 }
 

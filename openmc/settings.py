@@ -336,6 +336,24 @@ class Settings:
         elastic scattering data present.
     run_mode : {'eigenvalue', 'fixed source', 'plot', 'volume', 'particle restart'}
         The type of calculation to perform (default is 'eigenvalue')
+    secondary_write : dict
+        Options for writing secondary particles at their creation to
+        ``secondary_source.h5``, which can be used as a source with
+        :class:`openmc.FileSource`. Acceptable keys are:
+
+        :max_particles: Maximum number of particles to be written per process
+                        (int)
+        :cell_ids: Cells in which the secondary particles are created
+                   (list of int)
+        :material_ids: Materials in which the secondary particles are created
+                       (list of int)
+        :particles: Types of secondary particles (list of str or
+                    :class:`openmc.ParticleType`)
+        :energy_min: Minimum energy of secondary particles in [eV] (float)
+        :energy_max: Maximum energy of secondary particles in [eV] (float)
+        :mcpl: Output in the form of an MCPL-file (bool)
+
+        .. versionadded:: 0.17.0
     seed : int
         Seed for the linear congruential pseudorandom number generator
     shared_secondary_bank : bool
@@ -530,6 +548,7 @@ class Settings:
 
         # Collision track feature
         self._collision_track = {}
+        self._secondary_write = {}
 
         # Output options
         self._statepoint = {}
@@ -1149,6 +1168,47 @@ class Settings:
                 cv.check_type('write to an MCPL-format file', value, bool)
 
         self._collision_track = collision_track
+
+    @property
+    def secondary_write(self) -> dict:
+        return self._secondary_write
+
+    @secondary_write.setter
+    def secondary_write(self, secondary_write: dict):
+        cv.check_type('secondary particle writing options', secondary_write,
+                      Mapping)
+        for key, value in secondary_write.items():
+            cv.check_value('secondary_write key', key,
+                           ('max_particles', 'cell_ids', 'material_ids',
+                            'particles', 'energy_min', 'energy_max', 'mcpl'))
+            if key in ('cell_ids', 'material_ids'):
+                cv.check_type(f'{key} for secondary particle writing', value,
+                              Iterable, Integral)
+                for uid in value:
+                    cv.check_greater_than(
+                        f'{key} for secondary particle writing', uid, 0)
+            elif key == 'particles':
+                cv.check_type('particles for secondary particle writing',
+                              value, Iterable)
+                for particle in value:
+                    openmc.ParticleType(particle)
+            elif key in ('energy_min', 'energy_max'):
+                cv.check_type(f'{key} for secondary particle writing', value,
+                              Real)
+                cv.check_greater_than(
+                    f'{key} for secondary particle writing', value, 0.0, True)
+            elif key == 'max_particles':
+                cv.check_type('maximum number of secondary particles', value,
+                              Integral)
+                cv.check_greater_than('maximum number of secondary particles',
+                                      value, 0)
+            elif key == 'mcpl':
+                cv.check_type('write to an MCPL-format file', value, bool)
+        if 'max_particles' not in secondary_write:
+            raise ValueError("'max_particles' must be specified to write "
+                             "secondary particles.")
+
+        self._secondary_write = secondary_write
 
     @property
     def no_reduce(self) -> bool:
@@ -1789,6 +1849,22 @@ class Settings:
                     subelement = ET.SubElement(element, key)
                     subelement.text = str(self._surf_source_write[key])
 
+    def _create_secondary_write_subelement(self, root):
+        if self._secondary_write:
+            element = ET.SubElement(root, "secondary_write")
+            for key, value in self._secondary_write.items():
+                subelement = ET.SubElement(element, key)
+                if key in ('cell_ids', 'material_ids'):
+                    subelement.text = ' '.join(str(x) for x in value)
+                elif key == 'particles':
+                    subelement.text = ' '.join(
+                        x if isinstance(x, str) else str(openmc.ParticleType(x))
+                        for x in value)
+                elif key == 'mcpl':
+                    subelement.text = str(value).lower()
+                else:
+                    subelement.text = str(value)
+
     def _create_collision_track_subelement(self, root):
         if self._collision_track:
             element = ET.SubElement(root, "collision_track")
@@ -2367,6 +2443,29 @@ class Settings:
                         value = value in ('true', '1')
                     self.collision_track[key] = value
 
+    def _secondary_write_from_xml_element(self, root):
+        elem = root.find('secondary_write')
+        if elem is None:
+            return
+        secondary_write = {}
+        for key in ('max_particles', 'cell_ids', 'material_ids', 'particles',
+                    'energy_min', 'energy_max', 'mcpl'):
+            value = get_text(elem, key)
+            if value is None:
+                continue
+            if key in ('cell_ids', 'material_ids'):
+                value = [int(x) for x in value.split()]
+            elif key == 'particles':
+                value = value.split()
+            elif key == 'max_particles':
+                value = int(value)
+            elif key in ('energy_min', 'energy_max'):
+                value = float(value)
+            elif key == 'mcpl':
+                value = value in ('true', '1')
+            secondary_write[key] = value
+        self.secondary_write = secondary_write
+
     def _confidence_intervals_from_xml_element(self, root):
         text = get_text(root, 'confidence_intervals')
         if text is not None:
@@ -2791,6 +2890,7 @@ class Settings:
         self._create_surf_source_read_subelement(element)
         self._create_surf_source_write_subelement(element)
         self._create_collision_track_subelement(element)
+        self._create_secondary_write_subelement(element)
         self._create_confidence_intervals(element)
         self._create_csda_subelement(element)
         self._create_electron_treatment_subelement(element)
@@ -2911,6 +3011,7 @@ class Settings:
         settings._surf_source_read_from_xml_element(elem)
         settings._surf_source_write_from_xml_element(elem)
         settings._collision_track_from_xml_element(elem)
+        settings._secondary_write_from_xml_element(elem)
         settings._confidence_intervals_from_xml_element(elem)
         settings._csda_from_xml_element(elem)
         settings._electron_treatment_from_xml_element(elem)

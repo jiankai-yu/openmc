@@ -827,6 +827,62 @@ is executed. This element has no attributes or sub-elements and can be set to
 
   *Default*: None
 
+-----------------------------
+``<secondary_write>`` Element
+-----------------------------
+
+The ``<secondary_write>`` element triggers OpenMC to bank secondary particles
+when they are created and to write them in a separate source file called
+``secondary_source.h5``. A secondary particle is banked if it passes all of the
+filters below. The file is written at the last batch, or when the bank is full,
+and contains only complete active batches; its ``n_source_particles`` attribute
+gives the number of source particles of these batches. This element has the
+following attributes/sub-elements:
+
+  :max_particles:
+    An integer indicating the maximum number of particles to be banked per
+    processor.
+
+    *Default*: None
+
+  :cell_ids:
+    A list of integers separated by spaces indicating the unique IDs of cells
+    in which secondary particles must be created. A cell matches at any level
+    of the geometry.
+
+    *Default*: None
+
+  :material_ids:
+    A list of integers separated by spaces indicating the unique IDs of
+    materials in which secondary particles must be created.
+
+    *Default*: None
+
+  :particles:
+    A list of particle names (or ``pdg:<number>``) separated by spaces
+    indicating the types of secondary particles to be banked.
+
+    *Default*: None
+
+  :energy_min:
+    Minimum energy of secondary particles to be banked in [eV].
+
+    *Default*: 0.0
+
+  :energy_max:
+    Maximum energy of secondary particles to be banked in [eV].
+
+    *Default*: Infinity
+
+  :mcpl:
+    An optional boolean which indicates if the banked particles should be
+    written to a file in the MCPL_-format instead of the native HDF5-based
+    format. If activated the output file name is changed to
+    ``secondary_source.mcpl`` and the number of source particles is only given
+    in the output.
+
+    *Default*: false
+
 ------------------
 ``<seed>`` Element
 ------------------

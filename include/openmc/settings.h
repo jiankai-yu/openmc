@@ -42,6 +42,19 @@ struct CollisionTrackConfig {
   int64_t max_files {1}; //!< Maximum number of collision track files
 };
 
+struct SecondaryWriteConfig {
+  bool mcpl_write {false}; //!< Write secondary particles using MCPL?
+  std::unordered_set<int>
+    cell_ids; //!< Cell ids where secondary particles will be written
+  std::unordered_set<int>
+    material_ids; //!< Material ids where secondary particles will be written
+  std::unordered_set<int32_t>
+    particles;             //!< PDG numbers of secondary particles to be written
+  double energy_min {0.0}; //!< Minimum energy of written particles [eV]
+  double energy_max {INFTY}; //!< Maximum energy of written particles [eV]
+  int64_t max_particles {0}; //!< Maximum number of particles per process
+};
+
 //==============================================================================
 // Global variable declarations
 //==============================================================================
@@ -74,6 +87,7 @@ extern bool reduce_tallies;          //!< reduce tallies at end of batch?
 extern bool res_scat_on;             //!< use resonance upscattering method?
 extern bool restart_run;             //!< restart run?
 extern bool run_CE;                  //!< run with continuous-energy data?
+extern bool secondary_write;         //!< write secondary particle file?
 extern bool source_latest;           //!< write latest source at each batch?
 extern bool source_separate;         //!< write source to separate file?
 extern bool source_write;            //!< write source in HDF5 files?
@@ -169,6 +183,7 @@ extern std::unordered_set<int>
 extern std::unordered_set<int>
   source_write_surf_id; //!< Surface ids where sources will be written
 extern CollisionTrackConfig collision_track_config;
+extern SecondaryWriteConfig secondary_write_config;
 extern double source_rejection_fraction; //!< Minimum fraction of source sites
                                          //!< that must be accepted
 extern double free_gas_threshold;        //!< Threshold multiplier for free gas

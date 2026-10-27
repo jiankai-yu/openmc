@@ -427,6 +427,27 @@ A surface source file is read back like any other source file, with the
 
   settings.source = openmc.FileSource('surface_source.h5')
 
+Secondary Particle Sources
+++++++++++++++++++++++++++
+
+Secondary particles can be written at their creation, for example the neutrons
+produced by proton reactions in a target, using the
+:attr:`Settings.secondary_write` attribute::
+
+  settings.secondary_write = {
+      'cell_ids': [1],
+      'particles': ['neutron'],
+      'max_particles': 1_000_000
+  }
+
+The particles are written to ``secondary_source.h5``, which can be used with
+:class:`openmc.FileSource`. Only complete active batches are written, and the
+``n_source_particles`` attribute of the file gives the number of source
+particles that produced them. Results obtained with this file as a source are
+per secondary particle; they are multiplied by the number of particles in the
+file and divided by ``n_source_particles`` to obtain results per source
+particle of the first simulation.
+
 .. _compiled_source:
 
 Compiled Sources

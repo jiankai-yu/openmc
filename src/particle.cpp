@@ -28,6 +28,7 @@
 #include "openmc/physics_mg.h"
 #include "openmc/random_dist.h"
 #include "openmc/random_lcg.h"
+#include "openmc/secondary_write.h"
 #include "openmc/settings.h"
 #include "openmc/simulation.h"
 #include "openmc/source.h"
@@ -118,6 +119,10 @@ bool Particle::create_secondary(
   bank.wgt_born = wgt_born();
   bank.wgt_ww_born = wgt_ww_born();
   bank.n_split = n_split();
+
+  if (settings::secondary_write) {
+    secondary_write_record(*this, bank);
+  }
 
   local_secondary_bank().emplace_back(bank);
   return true;

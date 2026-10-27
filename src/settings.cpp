@@ -26,6 +26,7 @@
 #include "openmc/mesh.h"
 #include "openmc/message_passing.h"
 #include "openmc/output.h"
+#include "openmc/particle_type.h"
 #include "openmc/plot.h"
 #include "openmc/random_lcg.h"
 #include "openmc/random_ray/random_ray.h"
@@ -70,6 +71,7 @@ bool reduce_tallies {true};
 bool res_scat_on {false};
 bool restart_run {false};
 bool run_CE {true};
+bool secondary_write {false};
 bool source_latest {false};
 bool source_separate {false};
 bool source_write {true};
@@ -150,6 +152,7 @@ double source_rejection_fraction {0.05};
 double free_gas_threshold {400.0};
 std::unordered_set<int> source_write_surf_id;
 CollisionTrackConfig collision_track_config {};
+SecondaryWriteConfig secondary_write_config {};
 int64_t ssw_max_particles;
 int64_t ssw_max_files;
 int64_t ssw_cell_id {C_NONE};
@@ -1113,6 +1116,52 @@ void read_settings_xml(pugi::xml_node root)
       }
       ssw_cell_id = std::stoll(get_node_value(node_ssw, "cellto"));
       ssw_cell_type = SSWCellType::To;
+    }
+  }
+
+  // Check if the user has specified to write secondary particles
+  if (check_for_node(root, "secondary_write")) {
+    secondary_write = true;
+    xml_node node_sw = root.child("secondary_write");
+    secondary_write_config = SecondaryWriteConfig {};
+    auto& cfg = secondary_write_config;
+
+    if (check_for_node(node_sw, "cell_ids")) {
+      for (int id : get_node_array<int>(node_sw, "cell_ids")) {
+        cfg.cell_ids.insert(id);
+      }
+    }
+    if (check_for_node(node_sw, "material_ids")) {
+      for (int id : get_node_array<int>(node_sw, "material_ids")) {
+        cfg.material_ids.insert(id);
+      }
+    }
+    if (check_for_node(node_sw, "particles")) {
+      for (const auto& name :
+        get_node_array<std::string>(node_sw, "particles")) {
+        try {
+          cfg.particles.insert(ParticleType {name}.pdg_number());
+        } catch (const std::invalid_argument& e) {
+          fatal_error(fmt::format(
+            "Invalid particle '{}' in <secondary_write>: {}", name, e.what()));
+        }
+      }
+    }
+    if (check_for_node(node_sw, "energy_min")) {
+      cfg.energy_min = std::stod(get_node_value(node_sw, "energy_min"));
+    }
+    if (check_for_node(node_sw, "energy_max")) {
+      cfg.energy_max = std::stod(get_node_value(node_sw, "energy_max"));
+    }
+    if (check_for_node(node_sw, "max_particles")) {
+      cfg.max_particles = std::stoll(get_node_value(node_sw, "max_particles"));
+    } else {
+      fatal_error("A maximum number of particles needs to be specified "
+                  "using the 'max_particles' parameter to write secondary "
+                  "particles.");
+    }
+    if (check_for_node(node_sw, "mcpl")) {
+      cfg.mcpl_write = get_node_value_bool(node_sw, "mcpl");
     }
   }
 

@@ -141,6 +141,11 @@ extern bool csda_nuclear;    //!< Nuclear reactions of CSDA particles?
 extern double csda_nuclear_bias; //!< Reaction cross section multiplier
 extern bool incl;                //!< INCL++ reactions above the data?
 extern double incl_energy;       //!< Energy above which INCL++ is used [eV]
+extern std::string
+  incl_deexcitation;       //!< Evaporation channels after INCL++ (e.g. "gem")
+extern bool incl_residues; //!< Score residual nuclides of INCL++ reactions?
+extern double
+  incl_level_density; //!< a/A of the Geant4 de-excitation [1/MeV] (0: default)
 extern int
   ifp_n_generation; //!< Number of generation for Iterated Fission Probability
 extern int

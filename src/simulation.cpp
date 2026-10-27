@@ -205,6 +205,9 @@ int openmc_simulation_finalize()
   if (settings::output_tallies && mpi::master)
     write_tallies();
 
+  // Write residual nuclide production of INCL++ reactions
+  incl_write_residues();
+
   // If weight window generators are present in this simulation, write a
   // weight windows file. This is skipped during the forward solve of an
   // adjoint (FW-CADIS) run, where only the adjoint-derived weight windows
@@ -525,6 +528,7 @@ void finalize_batch()
   // Reduce tallies onto master process and accumulate
   simulation::time_tallies.start();
   accumulate_tallies();
+  incl_accumulate_residues();
   simulation::time_tallies.stop();
 
   // update weight windows if needed

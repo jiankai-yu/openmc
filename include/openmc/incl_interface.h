@@ -1,8 +1,8 @@
 //! \file incl_interface.h
 //! Nuclear reactions above the range of the evaluated data, sampled with the
 //! Liege intranuclear cascade model INCL++ followed by the Geant4
-//! pre-compound/evaporation de-excitation, through Geant4 (built with
-//! OPENMC_USE_INCL).
+//! de-excitation (evaporation with Weisskopf-Ewing or GEM channels, fission,
+//! photon evaporation), through Geant4 (built with OPENMC_USE_INCL).
 
 #ifndef OPENMC_INCL_INTERFACE_H
 #define OPENMC_INCL_INTERFACE_H
@@ -38,8 +38,18 @@ double incl_macro_xs(
 //! Sample a nuclear reaction of the particle in its material with INCL++ and
 //! bank the light reaction products (n, p, d, t, 3He, alpha, and photons if
 //! photon transport is on) with the given weight. Pions, heavier fragments
-//! and the residual nucleus are not transported.
+//! and the residual nucleus are not transported. If settings::incl_residues
+//! is on, the production of all nuclei (Z >= 1) is scored.
 void incl_sample(Particle& p, double wgt);
+
+//! Add the residual nuclide production of the finished batch to the
+//! accumulated results (if settings::incl_residues is on)
+void incl_accumulate_residues();
+
+//! Write the residual nuclide production per unit source weight (mean and
+//! standard deviation over batches) of each material to residues.h5, with
+//! the number of INCL++ reactions per unit source weight
+void incl_write_residues();
 
 } // namespace openmc
 

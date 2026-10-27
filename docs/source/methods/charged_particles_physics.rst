@@ -615,6 +615,65 @@ pre-compound and evaporation de-excitation:
 The Geant4 data sets (``G4ENSDFSTATEDATA``, ``G4LEVELGAMMADATA``,
 ``G4INCLDATA``, ...) must be found through their environment variables.
 
+De-excitation with the Generalized Evaporation Model
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+After the cascade, the excited remnant decays by particle evaporation,
+fission and photon emission (``G4ExcitationHandler``). The ``deexcitation``
+option selects the evaporation channels:
+
+- ``'combined'`` (default, the Geant4 default): Weisskopf-Ewing evaporation
+  of n, p, d, t, :sup:`3`\ He and alpha, and the Generalized Evaporation
+  Model (GEM) for the heavier fragments.
+- ``'gem'``: GEM for all 66 ejectiles, up to :sup:`28`\ Mg, as in PHITS
+  (INCL4.6 + GEM). GEM (Furihata, Nucl. Instrum. Meth. B 171 (2000) 251)
+  extends the Weisskopf-Ewing formalism with the Gilbert-Cameron level
+  density and the Dostrovsky inverse cross sections for every ejectile in its
+  ground and excited states. The emission widths, Coulomb barriers and level
+  densities are those of the Geant4 GEM channels, but the kinetic energy of
+  the ejectile is sampled from its exact distribution,
+  :math:`P(\epsilon) \propto (\epsilon + \beta)\,\rho(U_{res})`, by inverse
+  transform on a grid of 256 energies that is fine near the Coulomb barrier.
+- ``'g4gem'``: the GEM channels of Geant4 unchanged. ``G4GEMChannel`` samples
+  the kinetic energy by rejection from a uniform proposal with an envelope
+  that does not bound the density, and keeps the last uniform energy after
+  100 rejections. At the excitation energies left by a GeV cascade this
+  happens for most emissions: for 1 GeV p + W it gives 40% fewer neutrons
+  than ``'gem'`` and a spurious ejectile tail up to hundreds of MeV.
+- ``'gemvi'`` and ``'evaporation'``: the other channel sets of Geant4
+  (Weisskopf-Ewing for n to alpha; ``'gemvi'`` with the revised GEM for the
+  heavier fragments).
+
+In all cases, fission competes through ``G4CompetitiveFission`` with the
+INCL++ level-density parameter, and the residue reaches its ground state or a
+long-lived (> 1 ns) isomer by photon evaporation.
+
+The ``level_density`` option sets the level density parameter a/A of all
+channels (Geant4 default 0.075/MeV). PHITS uses the Gilbert-Cameron-Cook-
+Ignatyuk parameter, which approaches A/8 at high excitation; with
+``'level_density': 0.125`` the GEM neutron yield of 1 GeV p on a thin W foil
+agrees with PHITS (INCL4.6 + GEM) within 1% and the evaporation spectrum
+within about 15% per energy band, while 0.075 gives a harder evaporation
+spectrum and 11% fewer neutrons. PHITS also lowers the
+Coulomb barriers of charged ejectiles with the excitation energy and
+suppresses fragments heavier than alpha from nuclei with A > 40; these
+changes are not made here.
+
+With the ``residues`` option, the production of every nucleus with Z >= 1
+(residual nuclei, fragments and light ions; not neutrons) in INCL++ reactions
+is scored per material, with the excitation energy of the final state. The
+mean and standard deviation over batches per unit source weight are written
+to ``residues.h5``. With the production rates of the reactions below
+``incl_energy``, they are the source terms of an activation calculation, in
+the way PHITS combines [T-Yield] with DCHAIN.
+
+.. code-block:: python
+
+    settings.csda = {'nuclear_reactions': True, 'incl': True,
+                     'incl_energy': 20e6, 'deexcitation': 'gem',
+                     'level_density': 0.125, 'residues': True,
+                     'energy_bounds': [1e3, 2e9]}
+
 Scoring Track-Length Tallies
 ++++++++++++++++++++++++++++
 

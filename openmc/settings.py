@@ -112,6 +112,31 @@ class Settings:
         :points_per_decade:
             Number of energy points per decade in the stopping power and range
             tables (int, default 200)
+        :incl:
+            Whether to sample reactions of n, p, d, t, 3He and alpha above
+            ``incl_energy`` with INCL++ from Geant4 (bool, default False;
+            requires OpenMC built with ``OPENMC_USE_INCL``)
+        :incl_energy:
+            Energy in [eV] above which INCL++ is used. Neutrons use INCL++
+            above the lower of this energy and the top of their data (float,
+            default 2e8)
+        :deexcitation:
+            Evaporation channels of the Geant4 de-excitation of the INCL++
+            remnants: 'combined' (Weisskopf-Ewing for n, p, d, t, 3He and
+            alpha, GEM for heavier fragments; the Geant4 default), 'gem'
+            (generalized evaporation model of Furihata for all 66
+            ejectiles, as in PHITS, with the Geant4 GEM widths and an exact
+            sampling of the ejectile energy), 'g4gem' (the GEM channels of
+            Geant4 unchanged, whose energy sampling fails at high excitation
+            energies), 'gemvi' or 'evaporation' (str, default 'combined')
+        :residues:
+            Whether to score the production of all nuclei (Z >= 1) in INCL++
+            reactions per material. The production per source particle is
+            written to residues.h5 (bool, default False)
+        :level_density:
+            Level density parameter a/A in [1/MeV] of the Geant4
+            de-excitation, all channels (float, default 0.075, the Geant4
+            value). Use 0.125 (a = A/8) for GEM as in PHITS.
 
         .. versionadded:: 0.16.0
     cutoff : dict
@@ -771,6 +796,16 @@ class Settings:
             elif key == 'incl_energy':
                 cv.check_type('INCL++ energy threshold', value, Real)
                 cv.check_greater_than('INCL++ energy threshold', value, 0.0)
+            elif key == 'deexcitation':
+                cv.check_value('INCL++ de-excitation channels', value,
+                               ('combined', 'gem', 'g4gem', 'gemvi',
+                                'evaporation'))
+            elif key == 'residues':
+                cv.check_type('INCL++ residual nuclides', value, bool)
+            elif key == 'level_density':
+                cv.check_type('level density parameter a/A', value, Real)
+                cv.check_greater_than('level density parameter a/A', value,
+                                      0.0)
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
@@ -2369,6 +2404,15 @@ class Settings:
             text = get_text(elem, 'incl_energy')
             if text is not None:
                 csda['incl_energy'] = float(text)
+            text = get_text(elem, 'deexcitation')
+            if text is not None:
+                csda['deexcitation'] = text.strip().lower()
+            text = get_text(elem, 'residues')
+            if text is not None:
+                csda['residues'] = text.strip().lower() in ('true', '1')
+            text = get_text(elem, 'level_density')
+            if text is not None:
+                csda['level_density'] = float(text)
             self.csda = csda
 
     def _electron_treatment_from_xml_element(self, root):

@@ -126,6 +126,9 @@ bool csda_nuclear {false};
 double csda_nuclear_bias {1.0};
 bool incl {false};
 double incl_energy {2.0e8};
+std::string incl_deexcitation {"combined"};
+bool incl_residues {false};
+double incl_level_density {0.0};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -694,6 +697,27 @@ void read_settings_xml(pugi::xml_node root)
       incl_energy = std::stod(get_node_value(node_csda, "incl_energy"));
       if (incl_energy <= 0.0) {
         fatal_error("INCL energy threshold must be positive.");
+      }
+    }
+    if (check_for_node(node_csda, "deexcitation")) {
+      incl_deexcitation = get_node_value(node_csda, "deexcitation", true, true);
+      if (incl_deexcitation != "combined" && incl_deexcitation != "gem" &&
+          incl_deexcitation != "g4gem" && incl_deexcitation != "gemvi" &&
+          incl_deexcitation != "evaporation") {
+        fatal_error(fmt::format(
+          "Unknown de-excitation channels '{}' (combined, gem, g4gem, gemvi "
+          "or evaporation).",
+          incl_deexcitation));
+      }
+    }
+    if (check_for_node(node_csda, "residues")) {
+      incl_residues = get_node_value_bool(node_csda, "residues");
+    }
+    if (check_for_node(node_csda, "level_density")) {
+      incl_level_density =
+        std::stod(get_node_value(node_csda, "level_density"));
+      if (incl_level_density <= 0.0) {
+        fatal_error("Level density parameter a/A must be positive.");
       }
     }
   }

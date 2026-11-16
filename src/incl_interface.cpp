@@ -337,9 +337,12 @@ void incl_sample(Particle& p, double wgt)
   G4Random::setTheSeed(static_cast<long>(prn(seed) * 2147483646.0) + 1);
 
   // Run the cascade and de-excitation
+  // Geant4 hadronic models return the final state in the projectile frame
+  // (projectile along +z, see G4HadProjectile); directions are rotated back
+  // to the lab frame with rotateUz, as G4HadronicProcess does
   const auto& u = p.u();
-  G4DynamicParticle dp(
-    g4_definition(p.type()), G4ThreeVector(u.x, u.y, u.z), E * 1.0e-6 * MeV);
+  const G4ThreeVector u_lab(u.x, u.y, u.z);
+  G4DynamicParticle dp(g4_definition(p.type()), u_lab, E * 1.0e-6 * MeV);
   G4HadProjectile projectile(dp);
   G4Nucleus nucleus(target->A, target->Z);
   G4HadFinalState* fs = thread_interface()->ApplyYourself(projectile, nucleus);
@@ -347,6 +350,7 @@ void incl_sample(Particle& p, double wgt)
   // The projectile may come out unchanged (no reaction in the cascade)
   if (fs->GetStatusChange() == isAlive) {
     G4ThreeVector d = fs->GetMomentumChange();
+    d.rotateUz(u_lab);
     p.create_secondary(wgt, {d.x(), d.y(), d.z()},
       fs->GetEnergyChange() / MeV * 1.0e6, p.type());
   }
@@ -358,6 +362,7 @@ void incl_sample(Particle& p, double wgt)
     double E_out = s->GetKineticEnergy() / MeV * 1.0e6;
     if (openmc_type(s->GetDefinition(), type) && E_out > 0.0) {
       G4ThreeVector d = s->GetMomentumDirection();
+      d.rotateUz(u_lab);
       p.create_secondary(wgt, {d.x(), d.y(), d.z()}, E_out, type);
     }
     delete s;

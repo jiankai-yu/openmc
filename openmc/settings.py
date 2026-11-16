@@ -120,6 +120,10 @@ class Settings:
             Energy in [eV] above which INCL++ is used. Neutrons use INCL++
             above the lower of this energy and the top of their data (float,
             default 2e8)
+        :incl_neutron_energy:
+            Energy in [eV] above which neutrons use INCL++, if different from
+            ``incl_energy`` (float; still limited to the top of the neutron
+            data)
         :deexcitation:
             Evaporation channels of the Geant4 de-excitation of the INCL++
             remnants: 'combined' (Weisskopf-Ewing for n, p, d, t, 3He and
@@ -815,6 +819,10 @@ class Settings:
             elif key == 'incl_energy':
                 cv.check_type('INCL++ energy threshold', value, Real)
                 cv.check_greater_than('INCL++ energy threshold', value, 0.0)
+            elif key == 'incl_neutron_energy':
+                cv.check_type('INCL++ neutron energy threshold', value, Real)
+                cv.check_greater_than('INCL++ neutron energy threshold', value,
+                                      0.0)
             elif key == 'deexcitation':
                 cv.check_value('INCL++ de-excitation channels', value,
                                ('combined', 'gem', 'g4gem', 'gemvi',
@@ -2503,6 +2511,9 @@ class Settings:
             text = get_text(elem, 'incl_energy')
             if text is not None:
                 csda['incl_energy'] = float(text)
+            text = get_text(elem, 'incl_neutron_energy')
+            if text is not None:
+                csda['incl_neutron_energy'] = float(text)
             text = get_text(elem, 'deexcitation')
             if text is not None:
                 csda['deexcitation'] = text.strip().lower()

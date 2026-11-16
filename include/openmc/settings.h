@@ -155,6 +155,7 @@ extern bool csda_nuclear;    //!< Nuclear reactions of CSDA particles?
 extern double csda_nuclear_bias; //!< Reaction cross section multiplier
 extern bool incl;                //!< INCL++ reactions above the data?
 extern double incl_energy;       //!< Energy above which INCL++ is used [eV]
+extern double incl_neutron_energy; //!< Same for neutrons [eV] (<0: incl_energy)
 extern std::string
   incl_deexcitation;       //!< Evaporation channels after INCL++ (e.g. "gem")
 extern bool incl_residues; //!< Score residual nuclides of INCL++ reactions?

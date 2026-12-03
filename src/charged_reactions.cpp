@@ -347,10 +347,17 @@ void read_charged_nuclear_data()
   for (auto type : CSDA_TYPES) {
     std::string particle = csda_particle_name(type);
     if (any && types_without_library.count(particle)) {
-      warning(fmt::format("No {} nuclear reaction data in cross_sections.xml: "
-                          "{}s slow down in every material but have no "
-                          "nuclear reactions.{}",
-        particle, particle, incl_note));
+      if (settings::incl_missing_data) {
+        warning(fmt::format("No {} nuclear reaction data in "
+                            "cross_sections.xml: all {} nuclear reactions are "
+                            "sampled with INCL++ (incl_missing_data).",
+          particle, particle));
+      } else {
+        warning(fmt::format("No {} nuclear reaction data in "
+                            "cross_sections.xml: {}s slow down in every "
+                            "material but have no nuclear reactions.{}",
+          particle, particle, incl_note));
+      }
     }
   }
 
@@ -369,13 +376,21 @@ void read_charged_nuclear_data()
                                 mat->name());
       std::string Particle = particle;
       Particle[0] = std::toupper(Particle[0]);
+      std::string effect =
+        settings::incl_missing_data
+          ? fmt::format("{} reactions with these nuclides are sampled with "
+                        "INCL++ (incl_missing_data).",
+              Particle)
+          : fmt::format("{}s that enter this material slow down, but no "
+                        "nuclear reactions are sampled with these nuclides.{} "
+                        "The track length affected is reported at the end of "
+                        "the run.",
+              Particle, incl_note);
       warning(fmt::format(
         "{}: no {} nuclear reaction data for {} ({} of {} nuclides, {:.3g} % "
-        "of the atoms). {}s that enter this material slow down, but no "
-        "nuclear reactions are sampled with these nuclides.{} The track length "
-        "affected is reported at the end of the run.",
+        "of the atoms). {}",
         label, particle, join(d.missing), d.missing.size(),
-        mat->nuclide_.size(), 100.0 * d.missing_fraction, Particle, incl_note));
+        mat->nuclide_.size(), 100.0 * d.missing_fraction, effect));
     }
   }
 }

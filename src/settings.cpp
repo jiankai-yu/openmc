@@ -129,6 +129,7 @@ bool csda_nuclear {false};
 double csda_nuclear_bias {1.0};
 bool incl {false};
 double incl_energy {2.0e8};
+bool incl_missing_data {false};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -704,6 +705,9 @@ void read_settings_xml(pugi::xml_node root)
       if (incl_energy <= 0.0) {
         fatal_error("INCL energy threshold must be positive.");
       }
+    }
+    if (check_for_node(node_csda, "incl_missing_data")) {
+      incl_missing_data = get_node_value_bool(node_csda, "incl_missing_data");
     }
   }
 

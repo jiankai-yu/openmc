@@ -779,6 +779,8 @@ class Settings:
             elif key == 'incl_energy':
                 cv.check_type('INCL++ energy threshold', value, Real)
                 cv.check_greater_than('INCL++ energy threshold', value, 0.0)
+            elif key == 'incl_missing_data':
+                cv.check_type('INCL++ for nuclides without data', value, bool)
             else:
                 raise ValueError(f'Unrecognized CSDA option "{key}".')
         self._csda = dict(csda)
@@ -2557,6 +2559,10 @@ class Settings:
             text = get_text(elem, 'incl_energy')
             if text is not None:
                 csda['incl_energy'] = float(text)
+            text = get_text(elem, 'incl_missing_data')
+            if text is not None:
+                csda['incl_missing_data'] = \
+                    text.strip().lower() in ('true', '1')
             self.csda = csda
 
     def _electron_treatment_from_xml_element(self, root):

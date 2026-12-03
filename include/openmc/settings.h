@@ -142,6 +142,8 @@ extern bool csda_nuclear;    //!< Nuclear reactions of CSDA particles?
 extern double csda_nuclear_bias; //!< Reaction cross section multiplier
 extern bool incl;                //!< INCL++ reactions above the data?
 extern double incl_energy;       //!< Energy above which INCL++ is used [eV]
+extern bool incl_missing_data;   //!< INCL++ for nuclides without charged-
+                                 //!< particle reaction data?
 extern int
   ifp_n_generation; //!< Number of generation for Iterated Fission Probability
 extern int

@@ -10,7 +10,9 @@
 
 #include <fmt/core.h>
 
+#include "openmc/charged_reactions.h"
 #include "openmc/constants.h"
+#include "openmc/csda.h"
 #include "openmc/error.h"
 #include "openmc/material.h"
 #include "openmc/message_passing.h"
@@ -70,7 +72,24 @@ struct Target {
   int A;
   double density;                           //!< Atom density [atom/b-cm]
   std::array<int, N_TRANSPORT_TYPES> table; //!< Index in xs_tables, or -1
+  //! No nuclear reaction data for this particle type (heavy charged
+  //! particles only)
+  std::array<bool, N_TRANSPORT_TYPES> no_data;
 };
+
+//! Whether a nuclide has no nuclear reaction data for a heavy charged
+//! particle type
+bool charged_data_missing(ParticleType type, int i_nuclide)
+{
+  if (!type.is_heavy_charged())
+    return false;
+  const auto& index = data::charged_nuclide_index;
+  int t = csda_index(type);
+  if (t >= static_cast<int>(index.size()) ||
+      i_nuclide >= static_cast<int>(index[t].size()))
+    return true;
+  return index[t][i_nuclide] == C_NONE;
+}
 
 vector<vector<Target>> material_targets; //!< Targets of each material
 vector<vector<double>> xs_tables;        //!< Inelastic cross sections [b]
@@ -208,7 +227,7 @@ double incl_neutron_energy()
 
 void incl_initialize()
 {
-  if (!settings::incl)
+  if (!settings::incl && !settings::incl_missing_data)
     return;
 #ifndef OPENMC_INCL_ENABLED
   fatal_error("INCL++ reactions were requested, but OpenMC was built "
@@ -217,8 +236,10 @@ void incl_initialize()
   // Energy above which neutrons react through INCL++: neutron data are not
   // used beyond their range
   int neutron = ParticleType::neutron().transport_index();
-  neutron_threshold =
-    std::min(settings::incl_energy, data::energy_max[neutron]);
+  if (settings::incl) {
+    neutron_threshold =
+      std::min(settings::incl_energy, data::energy_max[neutron]);
+  }
 
   // Geant4 master initialization in its own thread, which ends afterwards:
   // particle definitions and the inelastic cross section tables
@@ -237,11 +258,21 @@ void incl_initialize()
   });
   g4_master.join();
 
-  write_message(5,
-    "Nuclear reactions of n, p, d, t, 3He and alpha with INCL++ (Geant4 "
-    "{}.{}.{}) above {:.4g} MeV (neutrons above {:.4g} MeV)",
-    G4VERSION_NUMBER / 100, (G4VERSION_NUMBER / 10) % 10, G4VERSION_NUMBER % 10,
-    settings::incl_energy * 1e-6, neutron_threshold * 1e-6);
+  if (settings::incl) {
+    write_message(5,
+      "Nuclear reactions of n, p, d, t, 3He and alpha with INCL++ (Geant4 "
+      "{}.{}.{}) above {:.4g} MeV (neutrons above {:.4g} MeV)",
+      G4VERSION_NUMBER / 100, (G4VERSION_NUMBER / 10) % 10,
+      G4VERSION_NUMBER % 10, settings::incl_energy * 1e-6,
+      neutron_threshold * 1e-6);
+  }
+  if (settings::incl_missing_data) {
+    write_message(5,
+      "Nuclear reactions of p, d, t, 3He and alpha with nuclides without "
+      "reaction data: INCL++ (Geant4 {}.{}.{}) above {:.4g} MeV",
+      G4VERSION_NUMBER / 100, (G4VERSION_NUMBER / 10) % 10,
+      G4VERSION_NUMBER % 10, XS_E_MIN * 1e-6);
+  }
 #endif
 }
 
@@ -266,8 +297,13 @@ void build_xs_tables()
           nuc.name_));
         continue;
       }
-      Target t {nuc.Z_, nuc.A_, mat.atom_density_(j), {}};
+      Target t {nuc.Z_, nuc.A_, mat.atom_density_(j), {}, {}};
       t.table.fill(-1);
+      t.no_data.fill(false);
+      for (auto type : INCL_TYPES) {
+        t.no_data[type.transport_index()] =
+          charged_data_missing(type, mat.nuclide_[j]);
+      }
       for (auto type : INCL_TYPES) {
         auto key = std::make_tuple(type.pdg_number(), nuc.Z_, nuc.A_);
         auto it = table_index.find(key);
@@ -302,7 +338,21 @@ double incl_macro_xs(
   return xs * density_mult;
 }
 
-void incl_sample(Particle& p, double wgt)
+double incl_missing_macro_xs(
+  int i_material, ParticleType type, double E, double density_mult)
+{
+  if (E < XS_E_MIN || material_targets.empty())
+    return 0.0;
+  int ti = type.transport_index();
+  double xs = 0.0;
+  for (const auto& t : material_targets[i_material]) {
+    if (t.no_data[ti] && t.table[ti] >= 0)
+      xs += t.density * table_xs(t.table[ti], E);
+  }
+  return xs * density_mult;
+}
+
+void incl_sample(Particle& p, double wgt, bool missing_only)
 {
 #ifdef OPENMC_INCL_ENABLED
   const auto& targets = material_targets[p.material()];
@@ -310,20 +360,24 @@ void incl_sample(Particle& p, double wgt)
   double E = p.E();
   uint64_t* seed = p.current_seed();
 
-  // Select the target nuclide
+  // Select the target nuclide (among those without data if missing_only)
+  auto eligible = [&](const Target& t) {
+    return t.table[ti] >= 0 && (!missing_only || t.no_data[ti]);
+  };
   double total = 0.0;
   for (const auto& t : targets) {
-    if (t.table[ti] >= 0)
+    if (eligible(t))
       total += t.density * table_xs(t.table[ti], E);
   }
   if (total <= 0.0)
     return;
   double cutoff = prn(seed) * total;
-  const Target* target = &targets.back();
+  const Target* target = nullptr;
   double prob = 0.0;
   for (const auto& t : targets) {
-    if (t.table[ti] < 0)
+    if (!eligible(t))
       continue;
+    target = &t;
     prob += t.density * table_xs(t.table[ti], E);
     if (cutoff < prob) {
       target = &t;

@@ -406,6 +406,10 @@ void Particle::event_advance_csda()
   bool incl_material =
     settings::incl && material() != MATERIAL_VOID && density > 0.0;
 
+  // Nuclides without reaction data for this particle react through INCL++
+  // (below settings::incl_energy if INCL++ is used above it)
+  bool incl_fallback = settings::incl_missing_data && no_data && density > 0.0;
+
   // Weighted track length in the material, and the part of it along which
   // reactions with nuclides without data were not sampled
   double track_all = 0.0;
@@ -441,18 +445,38 @@ void Particle::event_advance_csda()
     // nonelastic cross section at the start of the substep, multiplied by the
     // bias factor. The substep ends at the reaction site.
     bool react = false;
+    bool react_incl = false;
     bool use_incl = incl_material && E0 > settings::incl_energy;
-    if ((nuclear || use_incl) && s > 0.0) {
-      double xs =
-        (use_incl ? incl_macro_xs(material(), type(), E0, density_mult())
-                  : nuclear->macro_xs(E0, density_mult())) *
-        settings::csda_nuclear_bias;
+    bool use_fallback = incl_fallback && !use_incl;
+    if ((nuclear || use_incl || use_fallback) && s > 0.0) {
+      // Cross sections of the nuclides with data and of those that react
+      // through INCL++
+      double xs_data = 0.0;
+      double xs_incl = 0.0;
+      if (use_incl) {
+        xs_incl = incl_macro_xs(material(), type(), E0, density_mult());
+      } else {
+        if (nuclear)
+          xs_data = nuclear->macro_xs(E0, density_mult());
+        if (use_fallback)
+          xs_incl =
+            incl_missing_macro_xs(material(), type(), E0, density_mult());
+      }
+      double xs = (xs_data + xs_incl) * settings::csda_nuclear_bias;
       if (xs > 0.0) {
         double d = -std::log(prn(current_seed())) / xs;
         if (d < s) {
           s = d;
           stopped = false;
           react = true;
+          // A random number is drawn only if both kinds of nuclides are
+          // present, so that results without INCL++ are unchanged
+          if (xs_data <= 0.0) {
+            react_incl = true;
+          } else if (xs_incl > 0.0) {
+            react_incl =
+              prn(current_seed()) * (xs_data + xs_incl) < xs_incl;
+          }
           E1 = table->energy_after(E0, s * density);
         }
       }
@@ -511,7 +535,7 @@ void Particle::event_advance_csda()
 
     if (settings::csda_nuclear && density > 0.0) {
       track_all += wgt() * s;
-      if (no_data && !use_incl)
+      if (no_data && !use_incl && !incl_fallback)
         track_no_data += wgt() * s;
     }
 
@@ -543,8 +567,8 @@ void Particle::event_advance_csda()
       // carries 1/B of the weight, and the particle continues with the rest
       // so that the expected weight removed per unit length is unbiased.
       if (settings::csda_nuclear_bias == 1.0) {
-        if (use_incl)
-          incl_sample(*this, wgt());
+        if (react_incl)
+          incl_sample(*this, wgt(), !use_incl);
         else
           sample_charged_reaction(*this, *nuclear, wgt());
         wgt() = 0.0;
@@ -552,8 +576,8 @@ void Particle::event_advance_csda()
         break;
       }
       double w = wgt() / settings::csda_nuclear_bias;
-      if (use_incl)
-        incl_sample(*this, w);
+      if (react_incl)
+        incl_sample(*this, w, !use_incl);
       else
         sample_charged_reaction(*this, *nuclear, w);
       wgt() -= w;

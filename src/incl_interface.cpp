@@ -163,6 +163,27 @@ G4INCLXXInterface* thread_interface()
   return thread_incl;
 }
 
+//! Deuteron-nucleus total reaction cross section [b] of Minomo, Washiyama
+//! and Ogata, J. Nucl. Sci. Technol. 54, 127 (2017), Eqs. (3)-(7) and
+//! Table 1, fitted to CDCC calculations for 10 MeV <= E <= 1 GeV and targets
+//! from C-12 (PHITS icrdm = 1)
+//
+//! \param E_MeV Deuteron kinetic energy [MeV]
+//! \param Z Target atomic number
+//! \param A Target mass number
+double mwo_deuteron_xs(double E_MeV, int Z, int A)
+{
+  auto f = [E_MeV](double p1, double p2, double p3) {
+    return p1 / (1.0 + p2 * std::exp(-E_MeV / p3));
+  };
+  double R_d = f(0.306, -0.923, 590.0);    // [fm]
+  double R_A = f(1.33, -0.112, 248.0);     // [fm]
+  double delta = f(0.00204, -0.788, 453.0); // [fm]
+  double r = R_d + R_A * std::cbrt(static_cast<double>(A)) + delta * A;
+  double coulomb = std::exp(-0.272 * Z / E_MeV);
+  return PI * r * r * coulomb * 0.01; // fm^2 -> b
+}
+
 double g4_inelastic_xs(ParticleType type, double E, int Z, int A)
 {
   static G4ComponentGGHadronNucleusXsc hadron;
@@ -266,6 +287,10 @@ void incl_initialize()
       G4VERSION_NUMBER % 10, settings::incl_energy * 1e-6,
       neutron_threshold * 1e-6);
   }
+  if (settings::incl_deuteron_xs == "mwo") {
+    write_message(5, "Deuteron reaction cross sections for INCL++: Minomo, "
+                     "Washiyama and Ogata (2017) for A >= 12");
+  }
   if (settings::incl_missing_data) {
     write_message(5,
       "Nuclear reactions of p, d, t, 3He and alpha with nuclides without "
@@ -312,6 +337,23 @@ void build_xs_tables()
           for (int i = 0; i < XS_N; ++i) {
             xs[i] = g4_inelastic_xs(
               type, std::exp(log_e_min + i * dlog_e), nuc.Z_, nuc.A_);
+          }
+          // MWO deuteron reaction cross sections (A >= 12); below 10 MeV the
+          // Geant4 values are scaled to join the formula continuously
+          if (type == ParticleType::deuteron() &&
+              settings::incl_deuteron_xs == "mwo" && nuc.A_ >= 12) {
+            constexpr double E_JOIN {10.0}; // [MeV]
+            double g4_join =
+              g4_inelastic_xs(type, E_JOIN * 1.0e6, nuc.Z_, nuc.A_);
+            double scale = g4_join > 0.0
+                             ? mwo_deuteron_xs(E_JOIN, nuc.Z_, nuc.A_) / g4_join
+                             : 0.0;
+            for (int i = 0; i < XS_N; ++i) {
+              double E_MeV = std::exp(log_e_min + i * dlog_e) * 1.0e-6;
+              xs[i] = E_MeV >= E_JOIN
+                        ? mwo_deuteron_xs(E_MeV, nuc.Z_, nuc.A_)
+                        : xs[i] * scale;
+            }
           }
           xs_tables.push_back(std::move(xs));
           it = table_index.emplace(key, xs_tables.size() - 1).first;

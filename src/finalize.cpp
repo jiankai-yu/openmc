@@ -108,6 +108,7 @@ int openmc_finalize()
   settings::csda_nuclear = false;
   settings::csda_nuclear_bias = 1.0;
   settings::incl_missing_data = false;
+  settings::incl_deuteron_xs = "geant4";
   settings::entropy_on = false;
   settings::event_based = false;
   settings::free_gas_threshold = 400.0;

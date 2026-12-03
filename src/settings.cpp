@@ -130,6 +130,7 @@ double csda_nuclear_bias {1.0};
 bool incl {false};
 double incl_energy {2.0e8};
 bool incl_missing_data {false};
+std::string incl_deuteron_xs {"geant4"};
 int ifp_n_generation {-1};
 int legendre_to_tabular_points {C_NONE};
 int max_order {0};
@@ -708,6 +709,14 @@ void read_settings_xml(pugi::xml_node root)
     }
     if (check_for_node(node_csda, "incl_missing_data")) {
       incl_missing_data = get_node_value_bool(node_csda, "incl_missing_data");
+    }
+    if (check_for_node(node_csda, "incl_deuteron_xs")) {
+      incl_deuteron_xs = get_node_value(node_csda, "incl_deuteron_xs", true, true);
+      if (incl_deuteron_xs != "geant4" && incl_deuteron_xs != "mwo") {
+        fatal_error(fmt::format("Unknown INCL++ deuteron cross sections '{}'; "
+                                "use 'geant4' or 'mwo'.",
+          incl_deuteron_xs));
+      }
     }
   }
 

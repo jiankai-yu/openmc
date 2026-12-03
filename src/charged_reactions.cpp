@@ -3,6 +3,7 @@
 #include "openmc/constants.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <set>
 #include <unordered_map>
@@ -14,12 +15,14 @@
 #include "openmc/error.h"
 #include "openmc/hdf5_interface.h"
 #include "openmc/material.h"
+#include "openmc/message_passing.h"
 #include "openmc/math_functions.h"
 #include "openmc/nuclide.h"
 #include "openmc/particle.h"
 #include "openmc/random_lcg.h"
 #include "openmc/search.h"
 #include "openmc/settings.h"
+#include "openmc/simulation.h"
 
 namespace openmc {
 
@@ -52,6 +55,25 @@ Library::Type library_type(ParticleType type)
 constexpr std::array<ParticleType, N_CSDA_TYPES> CSDA_TYPES {
   ParticleType::proton(), ParticleType::deuteron(), ParticleType::triton(),
   ParticleType::helion(), ParticleType::alpha()};
+
+// Weighted track length of each charged particle type in materials
+// (track_total) and, per material, the part along which reactions with
+// nuclides without data were not sampled (track_no_data, indexed by
+// csda_index * n_materials + material)
+vector<double> track_total;
+vector<double> track_no_data;
+
+// Particle types for which no library at all is in cross_sections.xml
+std::set<std::string> types_without_library;
+
+// Comma-separated list of names
+std::string join(const vector<std::string>& names)
+{
+  std::string s;
+  for (const auto& n : names)
+    s += (s.empty() ? "" : ", ") + n;
+  return s;
+}
 
 } // namespace
 
@@ -234,11 +256,24 @@ bool init_charged_material(Material& mat, std::set<std::string>* missing)
   mat.csda_nuclear_.assign(N_CSDA_TYPES, ChargedMaterialData {});
   for (auto type : CSDA_TYPES) {
     Library::Type lib_type = library_type(type);
-    if (available.count(lib_type) == 0)
-      continue;
-
     auto& d = mat.csda_nuclear_[csda_index(type)];
     std::string particle = csda_particle_name(type);
+
+    // Atom fraction of the nuclides without data
+    double density_total = 0.0;
+    double density_missing = 0.0;
+    for (int i = 0; i < mat.nuclide_.size(); ++i)
+      density_total += mat.atom_density_(i);
+
+    if (available.count(lib_type) == 0) {
+      // No library of this particle type at all: no reactions in any material
+      types_without_library.insert(particle);
+      for (int i = 0; i < mat.nuclide_.size(); ++i)
+        d.missing.push_back(data::nuclides[mat.nuclide_[i]]->name_);
+      d.missing_fraction = mat.nuclide_.empty() ? 0.0 : 1.0;
+      continue;
+    }
+
     for (int i = 0; i < mat.nuclide_.size(); ++i) {
       const std::string& name = data::nuclides[mat.nuclide_[i]]->name_;
       std::string key = particle + ":" + name;
@@ -249,6 +284,8 @@ bool init_charged_material(Material& mat, std::set<std::string>* missing)
         if (lib == data::library_map.end()) {
           if (missing)
             missing->insert(fmt::format("{} + {}", particle, name));
+          d.missing.push_back(name);
+          density_missing += mat.atom_density_(i);
           continue;
         }
         const auto& filename = data::libraries[lib->second].path_;
@@ -279,16 +316,18 @@ bool init_charged_material(Material& mat, std::set<std::string>* missing)
         row.resize(data::nuclides.size(), C_NONE);
       row[mat.nuclide_[i]] = it->second;
     }
+    if (density_total > 0.0)
+      d.missing_fraction = density_missing / density_total;
   }
   return any;
 }
 
 void read_charged_nuclear_data()
 {
-  std::set<std::string> missing;
+  types_without_library.clear();
   bool any = false;
   for (auto& mat : model::materials) {
-    any |= init_charged_material(*mat, &missing);
+    any |= init_charged_material(*mat, nullptr);
   }
 
   if (!any) {
@@ -296,9 +335,130 @@ void read_charged_nuclear_data()
             "no charged-particle reaction data were found in "
             "cross_sections.xml.");
   }
-  for (const auto& m : missing) {
+
+  std::string incl_note;
+  if (settings::incl) {
+    incl_note = fmt::format(" (INCL++ is used for all nuclides above {:.4g} "
+                            "MeV.)",
+      settings::incl_energy * 1e-6);
+  }
+
+  // Particle types without any library
+  for (auto type : CSDA_TYPES) {
+    std::string particle = csda_particle_name(type);
+    if (any && types_without_library.count(particle)) {
+      warning(fmt::format("No {} nuclear reaction data in cross_sections.xml: "
+                          "{}s slow down in every material but have no "
+                          "nuclear reactions.{}",
+        particle, particle, incl_note));
+    }
+  }
+
+  // Materials with nuclides without data, for particle types with a library
+  for (const auto& mat : model::materials) {
+    for (auto type : CSDA_TYPES) {
+      std::string particle = csda_particle_name(type);
+      if (types_without_library.count(particle))
+        continue;
+      const auto& d = mat->csda_nuclear_[csda_index(type)];
+      if (d.missing.empty())
+        continue;
+      std::string label = mat->name().empty()
+                            ? fmt::format("Material {}", mat->id())
+                            : fmt::format("Material {} ({})", mat->id(),
+                                mat->name());
+      std::string Particle = particle;
+      Particle[0] = std::toupper(Particle[0]);
+      warning(fmt::format(
+        "{}: no {} nuclear reaction data for {} ({} of {} nuclides, {:.3g} % "
+        "of the atoms). {}s that enter this material slow down, but no "
+        "nuclear reactions are sampled with these nuclides.{} The track length "
+        "affected is reported at the end of the run.",
+        label, particle, join(d.missing), d.missing.size(),
+        mat->nuclide_.size(), 100.0 * d.missing_fraction, Particle, incl_note));
+    }
+  }
+}
+
+void reset_charged_track_counters()
+{
+  track_total.assign(N_CSDA_TYPES, 0.0);
+  track_no_data.assign(N_CSDA_TYPES * model::materials.size(), 0.0);
+}
+
+void score_charged_track(
+  ParticleType type, int i_material, double length, double length_no_data)
+{
+  if (track_total.empty())
+    return;
+  int t = csda_index(type);
+#pragma omp atomic
+  track_total[t] += length;
+  if (length_no_data > 0.0) {
+#pragma omp atomic
+    track_no_data[t * model::materials.size() + i_material] += length_no_data;
+  }
+}
+
+void report_charged_missing_data()
+{
+  if (track_total.empty())
+    return;
+  int n_mat = model::materials.size();
+
+#ifdef OPENMC_MPI
+  // Sum over ranks on the master
+  vector<double> buffer(track_total.size());
+  MPI_Reduce(track_total.data(), buffer.data(), track_total.size(),
+    MPI_DOUBLE, MPI_SUM, 0, mpi::intracomm);
+  if (mpi::master)
+    track_total = buffer;
+  buffer.resize(track_no_data.size());
+  MPI_Reduce(track_no_data.data(), buffer.data(), track_no_data.size(),
+    MPI_DOUBLE, MPI_SUM, 0, mpi::intracomm);
+  if (mpi::master)
+    track_no_data = buffer;
+#endif
+  if (!mpi::master)
+    return;
+
+  double n_source = static_cast<double>(settings::n_particles) *
+                    simulation::current_batch * settings::gen_per_batch;
+  if (n_source <= 0.0)
+    return;
+
+  for (auto type : CSDA_TYPES) {
+    int t = csda_index(type);
+    double total = track_total[t];
+    double no_data = 0.0;
+    for (int m = 0; m < n_mat; ++m)
+      no_data += track_no_data[t * n_mat + m];
+    if (no_data <= 0.0 || total <= 0.0)
+      continue;
+
+    std::string particle = csda_particle_name(type);
+    std::string where;
+    for (int m = 0; m < n_mat; ++m) {
+      double l = track_no_data[t * n_mat + m];
+      if (l <= 0.0)
+        continue;
+      const auto& mat = *model::materials[m];
+      const auto& d = mat.csda_nuclear_[t];
+      where += fmt::format(
+        "{}material {}{}: {:.4g} cm per source particle, no data for {:.3g} % "
+        "of the atoms",
+        where.empty() ? "" : "; ", mat.id(),
+        mat.name().empty() ? "" : " (" + mat.name() + ")", l / n_source,
+        100.0 * d.missing_fraction);
+    }
     warning(fmt::format(
-      "No nuclear reaction data for {}; no reactions will be sampled.", m));
+      "{:.3g} % of the {} track length in materials ({:.4g} of {:.4g} cm per "
+      "source particle) was in materials with nuclides that have no {} "
+      "nuclear reaction data. No nuclear reactions were sampled with those "
+      "nuclides, so their reaction products are missing from the results. "
+      "By material: {}.",
+      100.0 * no_data / total, particle, no_data / n_source, total / n_source,
+      particle, where));
   }
 }
 
@@ -400,6 +560,8 @@ void free_memory_charged_reactions()
   data::charged_nuclides.clear();
   data::charged_nuclide_map.clear();
   data::charged_nuclide_index.clear();
+  track_total.clear();
+  track_no_data.clear();
 }
 
 } // namespace openmc

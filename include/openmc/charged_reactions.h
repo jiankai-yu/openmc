@@ -89,6 +89,8 @@ public:
 struct ChargedMaterialData {
   vector<int> nuclide;    //!< Indices in data::charged_nuclides
   vector<double> density; //!< Atom densities in [atom/b-cm]
+  vector<std::string> missing; //!< Nuclides of the material without data
+  double missing_fraction {0.0}; //!< Atom fraction of nuclides without data
 
   bool empty() const { return nuclide.empty(); }
 
@@ -161,6 +163,25 @@ double charged_micro_xs(ParticleType type, int i_nuclide, int mt, double E);
 //! \param[in] E Kinetic energy in [eV]
 //! \return Cross section in [1/cm]; zero in a void or without data
 double charged_macro_xs(const Particle& p, int mt, double E);
+
+//! Reset the counters of heavy charged particle track length in materials
+//! with and without complete nuclear reaction data
+void reset_charged_track_counters();
+
+//! Add the track length of a flight of a heavy charged particle
+//
+//! \param[in] type Charged particle type
+//! \param[in] i_material Index of the material in model::materials
+//! \param[in] length Weighted track length in the material [cm]
+//! \param[in] length_no_data Part of length along which reactions with
+//!   nuclides without data were not sampled [cm]
+void score_charged_track(
+  ParticleType type, int i_material, double length, double length_no_data);
+
+//! Report (on the master rank) the track length of heavy charged particles in
+//! materials with nuclides that have no nuclear reaction data. Must be called
+//! by all MPI ranks.
+void report_charged_missing_data();
 
 //! Free memory for charged-particle reaction data
 void free_memory_charged_reactions();

@@ -369,6 +369,8 @@ void Particle::event_advance_csda()
   const ChargedMaterialData* nuclear = nullptr;
   const ScatteringMedium* scatter = nullptr;
   double density = 0.0;
+  // Some nuclides of the material have no reaction data for this particle
+  bool no_data = false;
   if (material() != MATERIAL_VOID) {
     const auto& mat = *model::materials[material()];
     table = &mat.csda_table(type());
@@ -377,6 +379,7 @@ void Particle::event_advance_csda()
       const auto& d = mat.csda_nuclear_[csda_index(type())];
       if (!d.empty())
         nuclear = &d;
+      no_data = d.missing_fraction > 0.0;
     }
     if (settings::csda_scattering && !mat.csda_scattering_.empty())
       scatter = &mat.csda_scattering_;
@@ -402,6 +405,11 @@ void Particle::event_advance_csda()
   // INCL++ instead of the reaction data
   bool incl_material =
     settings::incl && material() != MATERIAL_VOID && density > 0.0;
+
+  // Weighted track length in the material, and the part of it along which
+  // reactions with nuclides without data were not sampled
+  double track_all = 0.0;
+  double track_no_data = 0.0;
 
   while (true) {
     double E0 = E();
@@ -501,6 +509,12 @@ void Particle::event_advance_csda()
     }
     csda_deposit() = 0.0;
 
+    if (settings::csda_nuclear && density > 0.0) {
+      track_all += wgt() * s;
+      if (no_data && !use_incl)
+        track_no_data += wgt() * s;
+    }
+
     E() = E1;
     distance_total += s;
     distance_left -= s;
@@ -577,6 +591,8 @@ void Particle::event_advance_csda()
 
   if (!flight_tallies.empty())
     score_flight();
+  if (track_all > 0.0)
+    score_charged_track(type(), material(), track_all, track_no_data);
 
   // Leave pre-event energy consistent with the current state for subsequent
   // surface tallies

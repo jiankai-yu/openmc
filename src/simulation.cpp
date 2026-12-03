@@ -11,6 +11,7 @@
 #include "openmc/event.h"
 #include "openmc/geometry_aux.h"
 #include "openmc/ifp.h"
+#include "openmc/charged_reactions.h"
 #include "openmc/incl_interface.h"
 #include "openmc/material.h"
 #include "openmc/message_passing.h"
@@ -91,6 +92,11 @@ int openmc_simulation_init()
     initialize_data();
     incl_initialize();
   }
+
+  // Track length of heavy charged particles in materials without reaction
+  // data
+  if (settings::csda_transport && settings::csda_nuclear)
+    reset_charged_track_counters();
 
   // Determine how much work each process should do
   calculate_work(settings::n_particles);
@@ -241,6 +247,11 @@ int openmc_simulation_finalize()
       simulation::simulation_tracks_completed = total_tracks;
   }
 #endif
+
+  // Warn about heavy charged particle track length in materials with nuclides
+  // that have no nuclear reaction data (all ranks take part in the reduction)
+  if (settings::csda_transport && settings::csda_nuclear)
+    report_charged_missing_data();
 
   if (mpi::master) {
     if (settings::solver_type != SolverType::RANDOM_RAY) {

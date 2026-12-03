@@ -781,6 +781,9 @@ class Settings:
                 cv.check_greater_than('INCL++ energy threshold', value, 0.0)
             elif key == 'incl_missing_data':
                 cv.check_type('INCL++ for nuclides without data', value, bool)
+            elif key == 'incl_xs_library':
+                cv.check_type('INCL++ cross section library', value,
+                              (str, PathLike))
             elif key == 'incl_deuteron_xs':
                 cv.check_value('INCL++ deuteron cross sections', value,
                                ('geant4', 'mwo'))
@@ -2566,6 +2569,9 @@ class Settings:
             if text is not None:
                 csda['incl_missing_data'] = \
                     text.strip().lower() in ('true', '1')
+            text = get_text(elem, 'incl_xs_library')
+            if text is not None:
+                csda['incl_xs_library'] = text.strip()
             text = get_text(elem, 'incl_deuteron_xs')
             if text is not None:
                 csda['incl_deuteron_xs'] = text.strip().lower()

@@ -142,6 +142,9 @@ extern bool csda_nuclear;    //!< Nuclear reactions of CSDA particles?
 extern double csda_nuclear_bias; //!< Reaction cross section multiplier
 extern bool incl;                //!< INCL++ reactions above the data?
 extern double incl_energy;       //!< Energy above which INCL++ is used [eV]
+extern std::string incl_xs_library; //!< cross_sections.xml whose charged-
+                                    //!< particle libraries give INCL++
+                                    //!< reaction cross sections
 extern std::string incl_deuteron_xs; //!< Deuteron reaction cross sections
                                      //!< for INCL++: "geant4" or "mwo"
 extern bool incl_missing_data;   //!< INCL++ for nuclides without charged-

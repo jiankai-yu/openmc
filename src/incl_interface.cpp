@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <thread>
 #include <tuple>
@@ -12,6 +13,9 @@
 
 #include "openmc/charged_reactions.h"
 #include "openmc/constants.h"
+#include "openmc/cross_sections.h"
+#include "openmc/hdf5_interface.h"
+#include "openmc/xml_interface.h"
 #include "openmc/csda.h"
 #include "openmc/error.h"
 #include "openmc/material.h"
@@ -98,6 +102,47 @@ double dlog_e;
 double neutron_threshold {INFTY};
 
 //! Inelastic cross section of a target [b], interpolated in log(E)
+//! Paths of the charged-particle libraries of settings::incl_xs_library,
+//! by particle type and nuclide name
+std::map<std::pair<Library::Type, std::string>, std::string> xs_library;
+int n_library_tables {0}; //!< Tables taken from the library
+
+Library::Type charged_library_type(ParticleType type)
+{
+  if (type == ParticleType::proton())
+    return Library::Type::proton;
+  if (type == ParticleType::deuteron())
+    return Library::Type::deuteron;
+  if (type == ParticleType::triton())
+    return Library::Type::triton;
+  if (type == ParticleType::helion())
+    return Library::Type::helion;
+  return Library::Type::alpha;
+}
+
+//! Read the library list of settings::incl_xs_library
+void read_xs_library()
+{
+  xs_library.clear();
+  if (settings::incl_xs_library.empty())
+    return;
+  std::filesystem::path filename {settings::incl_xs_library};
+  pugi::xml_document doc;
+  if (!doc.load_file(filename.c_str())) {
+    fatal_error(fmt::format(
+      "Could not read the INCL++ cross section library {}.", filename.string()));
+  }
+  auto root = doc.document_element();
+  std::string directory = check_for_node(root, "directory")
+                            ? get_node_value(root, "directory")
+                            : filename.parent_path().string();
+  for (const auto& node : root.children("library")) {
+    Library lib(node, directory);
+    for (const auto& m : lib.materials_)
+      xs_library[{lib.type_, m}] = lib.path_;
+  }
+}
+
 double table_xs(int table, double E)
 {
   double x = (std::log(E) - log_e_min) / dlog_e;
@@ -287,6 +332,12 @@ void incl_initialize()
       G4VERSION_NUMBER % 10, settings::incl_energy * 1e-6,
       neutron_threshold * 1e-6);
   }
+  if (!settings::incl_xs_library.empty()) {
+    write_message(5,
+      "INCL++ reaction cross sections from {} for {} particle-nuclide pairs "
+      "(models elsewhere)",
+      settings::incl_xs_library, n_library_tables);
+  }
   if (settings::incl_deuteron_xs == "mwo") {
     write_message(5, "Deuteron reaction cross sections for INCL++: Minomo, "
                      "Washiyama and Ogata (2017) for A >= 12");
@@ -305,8 +356,20 @@ void incl_initialize()
 namespace {
 
 //! Inelastic cross section tables of the nuclides in each material
+//! Value of a cross section tabulated on the INCL++ grid at energy E [eV]
+double table_value(const vector<double>& t, double E)
+{
+  double x = (std::log(E) - log_e_min) / dlog_e;
+  x = std::clamp(x, 0.0, static_cast<double>(XS_N - 1));
+  int i = std::min(static_cast<int>(x), XS_N - 2);
+  double f = x - i;
+  return (1.0 - f) * t[i] + f * t[i + 1];
+}
+
 void build_xs_tables()
 {
+  read_xs_library();
+  n_library_tables = 0;
   log_e_min = std::log(XS_E_MIN);
   dlog_e = std::log(XS_E_MAX / XS_E_MIN) / (XS_N - 1);
   std::map<std::tuple<int, int, int>, int> table_index;
@@ -354,6 +417,27 @@ void build_xs_tables()
                         ? mwo_deuteron_xs(E_MeV, nuc.Z_, nuc.A_)
                         : xs[i] * scale;
             }
+          }
+          // Nonelastic cross sections of an evaluated library within its
+          // energy range; above it the model values are scaled to join it
+          auto lib = xs_library.end();
+          if (type.is_heavy_charged())
+            lib = xs_library.find({charged_library_type(type), nuc.name_});
+          if (lib != xs_library.end()) {
+            hid_t file = file_open(lib->second, 'r');
+            hid_t group = open_group(file, nuc.name_.c_str());
+            ChargedNuclide data(group, type);
+            close_group(group);
+            file_close(file);
+            double E_top = data.energy_.back();
+            double x_top = data.total(E_top);
+            double m_top = table_value(xs, E_top);
+            for (int i = 0; i < XS_N; ++i) {
+              double E = std::exp(log_e_min + i * dlog_e);
+              xs[i] = E <= E_top ? data.total(E)
+                                 : (m_top > 0.0 ? xs[i] * x_top / m_top : 0.0);
+            }
+            ++n_library_tables;
           }
           xs_tables.push_back(std::move(xs));
           it = table_index.emplace(key, xs_tables.size() - 1).first;
